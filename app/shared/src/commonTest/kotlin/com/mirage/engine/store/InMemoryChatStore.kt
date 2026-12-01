@@ -15,6 +15,8 @@ class InMemoryChatStore : ChatStore {
     private data class Row(
         var title: String,
         var cardJson: String?,
+        var cardId: Long? = null,
+        var cardRevision: Long? = null,
         var headMessageId: Long?,
         var updatedAt: Long,
         val messages: MutableList<StoredMessage> = mutableListOf(),
@@ -27,6 +29,10 @@ class InMemoryChatStore : ChatStore {
     private var nextSessionId = 1L
     private var nextMessageId = 1L
     private var nextVolumeId = 1L
+
+    /** 卡库。和存档分开 —— 一张卡可以开好几局，删掉存档也不该把卡弄丢 */
+    private val cards = linkedMapOf<Long, StoredCard>()
+    private var nextCardId = 1L
 
     override suspend fun createSession(title: String, cardJson: String?, createdAt: Long): Long {
         val id = nextSessionId++
@@ -42,7 +48,16 @@ class InMemoryChatStore : ChatStore {
 
     override suspend fun listSessions(): List<SessionSummary> = sessions.entries
         .sortedByDescending { it.value.updatedAt }
-        .map { SessionSummary(it.key, it.value.title, it.value.updatedAt, it.value.messages.size) }
+        .map { (id, row) ->
+            SessionSummary(
+                id = id,
+                title = row.title,
+                updatedAt = row.updatedAt,
+                messageCount = row.messages.size,
+                // 最后一条 AI 回复的开头一小段，给故事页当预览
+                preview = row.messages.lastOrNull { !it.fromUser }?.text?.take(60),
+            )
+        }
 
     override suspend fun updateSessionCard(sessionId: Long, cardJson: String, updatedAt: Long) {
         sessions[sessionId]?.apply {
@@ -121,6 +136,61 @@ class InMemoryChatStore : ChatStore {
         sessions.values.forEach { row -> row.volumes.removeAll { it.id in volumeIds } }
     }
 
+    override suspend fun saveCard(name: String, rawJson: String, now: Long): Long {
+        // 同名就覆盖，沿用原来的编号和最早那次导入时间
+        val existing = cards.values.firstOrNull { it.name == name }
+        val id = existing?.id ?: nextCardId++
+        cards[id] = StoredCard(
+            id = id,
+            name = name,
+            rawJson = rawJson,
+            importedAt = existing?.importedAt ?: now,
+            lastUsedAt = now,
+            // 重新导入同一份内容不改版本号 —— 只有真的改过卡才算新的一版
+            revision = existing?.revision ?: 1,
+        )
+        return id
+    }
+
+    override suspend fun listCards(): List<StoredCard> =
+        cards.values.sortedWith(compareByDescending<StoredCard> { it.lastUsedAt }.thenByDescending { it.importedAt })
+
+    override suspend fun loadCard(cardId: Long): StoredCard? = cards[cardId]
+
+    override suspend fun touchCard(cardId: Long, now: Long) {
+        cards[cardId]?.let { cards[cardId] = it.copy(lastUsedAt = now) }
+    }
+
+    override suspend fun deleteCard(cardId: Long) {
+        cards.remove(cardId)
+    }
+
+    override suspend fun updateCard(cardId: Long, name: String, rawJson: String, now: Long) {
+        cards[cardId]?.let {
+            cards[cardId] = it.copy(
+                name = name,
+                rawJson = rawJson,
+                lastUsedAt = now,
+                revision = it.revision + 1,
+            )
+        }
+    }
+
+    override suspend fun syncSessionCard(
+        sessionId: Long,
+        cardJson: String,
+        cardId: Long?,
+        cardRevision: Long?,
+        updatedAt: Long,
+    ) {
+        sessions[sessionId]?.apply {
+            this.cardJson = cardJson
+            this.cardId = cardId
+            this.cardRevision = cardRevision
+            this.updatedAt = updatedAt
+        }
+    }
+
     override suspend fun deleteSession(sessionId: Long) {
         sessions.remove(sessionId)
     }
@@ -131,5 +201,7 @@ class InMemoryChatStore : ChatStore {
         cardJson = row.cardJson,
         headMessageId = row.headMessageId,
         updatedAt = row.updatedAt,
+        cardId = row.cardId,
+        cardRevision = row.cardRevision,
     )
 }

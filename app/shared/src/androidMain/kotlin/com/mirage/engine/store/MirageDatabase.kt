@@ -30,6 +30,10 @@ data class SessionEntity(
     val headMessageId: Long?,
     val createdAt: Long,
     val updatedAt: Long,
+    /** 这一局从卡库哪张卡开出来的。老存档为 null，按标题找。 */
+    val cardId: Long? = null,
+    /** 这一局的卡对应卡库的第几版。和卡库当前版本不一致就说明「卡改过没同步」。 */
+    val cardRevision: Long? = null,
 )
 
 /**
@@ -132,6 +136,26 @@ data class StoryVolumeEntity(
 )
 
 /**
+ * 卡库：一行一张角色卡。
+ *
+ * 卡原文整段存着，不拆字段。我们从不做「按某个字段查卡」这种查询，
+ * 用户只会整卡导入、整卡使用。
+ *
+ * name 上建唯一索引：同名卡走覆盖而不是新增 —— 用户重复导入同一张卡
+ * 多半是想「更新它」，而不是想在库里堆出三份一样的。
+ */
+@Entity(tableName = "cards", indices = [Index(value = ["name"], unique = true)])
+data class CardEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val rawJson: String,
+    val importedAt: Long,
+    val lastUsedAt: Long,
+    /** 改一次加一。判断「某一局用的是不是旧版卡」靠它，比时间戳可靠。 */
+    val revision: Long = 1,
+)
+
+/**
  * 存档列表的一行查询结果。
  *
  * 不复用 SessionEntity：那个带着整段卡原文，而列表用不上，
@@ -142,6 +166,7 @@ data class SessionSummaryRow(
     val title: String,
     val updatedAt: Long,
     val messageCount: Int,
+    val preview: String? = null,
 )
 
 /**
@@ -172,7 +197,12 @@ interface MirageDao {
     @Query(
         """
         SELECT s.id AS id, s.title AS title, s.updatedAt AS updatedAt,
-               (SELECT COUNT(*) FROM messages m WHERE m.sessionId = s.id) AS messageCount
+               (SELECT COUNT(*) FROM messages m WHERE m.sessionId = s.id) AS messageCount,
+               -- 预览取最后一条 AI 回复的开头一小段。只截 60 个字符 ——
+               -- 大卡片上那一行本来就放不下更多
+               (SELECT SUBSTR(m2.text, 1, 60) FROM messages m2
+                 WHERE m2.sessionId = s.id AND m2.fromUser = 0
+                 ORDER BY m2.id DESC LIMIT 1) AS preview
         FROM sessions s
         ORDER BY s.updatedAt DESC
         """,
@@ -184,6 +214,19 @@ interface MirageDao {
 
     @Query("UPDATE sessions SET headMessageId = :headMessageId, updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun updateHead(sessionId: Long, headMessageId: Long, updatedAt: Long)
+
+    /** 把这一局的卡换成卡库的新版本，并记下它是第几版。 */
+    @Query(
+        "UPDATE sessions SET cardJson = :cardJson, cardId = :cardId, " +
+            "cardRevision = :cardRevision, updatedAt = :updatedAt WHERE id = :sessionId",
+    )
+    suspend fun syncSessionCard(
+        sessionId: Long,
+        cardJson: String,
+        cardId: Long?,
+        cardRevision: Long?,
+        updatedAt: Long,
+    )
 
     @Insert
     suspend fun insertMessage(message: MessageEntity): Long
@@ -240,6 +283,34 @@ interface MirageDao {
     @Query("DELETE FROM story_volumes WHERE sessionId = :sessionId")
     suspend fun deleteVolumes(sessionId: Long)
 
+    // --- 卡库 ---
+
+    /** 同名卡覆盖。用 REPLACE 而不是 INSERT，靠 name 的唯一索引生效。 */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCard(card: CardEntity): Long
+
+    @Query("SELECT * FROM cards ORDER BY lastUsedAt DESC, importedAt DESC")
+    suspend fun listCards(): List<CardEntity>
+
+    @Query("SELECT * FROM cards WHERE id = :cardId")
+    suspend fun cardById(cardId: Long): CardEntity?
+
+    @Query("SELECT * FROM cards WHERE name = :name")
+    suspend fun cardByName(name: String): CardEntity?
+
+    @Query("UPDATE cards SET lastUsedAt = :now WHERE id = :cardId")
+    suspend fun touchCard(cardId: Long, now: Long)
+
+    /** 改卡内容并让版本号加一。用户改一次卡，所有在玩这一局的都要能看出「落后了」。 */
+    @Query(
+        "UPDATE cards SET name = :name, rawJson = :rawJson, revision = revision + 1, " +
+            "lastUsedAt = :now WHERE id = :cardId",
+    )
+    suspend fun updateCard(cardId: Long, name: String, rawJson: String, now: Long)
+
+    @Query("DELETE FROM cards WHERE id = :cardId")
+    suspend fun deleteCard(cardId: Long)
+
     @Query("DELETE FROM sessions WHERE id = :sessionId")
     suspend fun deleteSession(sessionId: Long)
 
@@ -263,8 +334,9 @@ interface MirageDao {
         StateEventEntity::class,
         ReceiptEntity::class,
         StoryVolumeEntity::class,
+        CardEntity::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = true,
 )
 abstract class MirageDatabase : RoomDatabase() {
@@ -360,6 +432,84 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
 }
 
 /**
+ * 第 4 版到第 5 版：加一张卡库表，**并把已有的卡回填进去**。
+ *
+ * 🔴 **只建表是不够的。** 卡库是这一版才有的概念，之前的用户手里从来没有这张表 ——
+ * 他们的卡只存在于各个存档的 cardJson 里。只建一张空表的话，升级之后
+ * 角色页是空的，而聊天记录还在，看起来像是「卡丢了、记录却留下来了」。
+ *
+ * 所以建完表立刻回填：每一个带卡的存档都对应「这张卡被导入过一次」。
+ *
+ * 回填时用 SQL 而不是调 Kotlin 的卡解析器 —— 迁移里只能跑数据库操作，
+ * 拿不到应用层的代码。好在做得成：
+ *
+ * - 卡名取 `title`。导入时这一列写的就是卡名，所以它是准的；
+ * - 同一张卡可能开过好几局，按名字去重（`GROUP BY title`），
+ *   并取**最早**那次的时间和最新那次的时间，正好对上 `importedAt` / `lastUsedAt`；
+ * - 万一有两条同名但内容不同的记录，留任意一条都行 —— 卡库本来就是「按名字一份」。
+ *
+ * 🔴 建表语句必须和实体定义严丝合缝（列名、类型、可空性、主键、索引名）。
+ * 尤其注意唯一索引：漏了它同名卡会堆成多行，而代码按「同名覆盖」写的，
+ * 那份逻辑会悄悄失效。
+ */
+private val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `cards` (
+                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                `name` TEXT NOT NULL,
+                `rawJson` TEXT NOT NULL,
+                `importedAt` INTEGER NOT NULL,
+                `lastUsedAt` INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        connection.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS `index_cards_name` ON `cards` (`name`)",
+        )
+
+        // 回填：每个带卡的存档都算「这张卡被导入过一次」。
+        // GROUP BY 去重 —— 同一张卡可能开过好几局，卡库里只该有一份
+        connection.execSQL(
+            """
+            INSERT OR IGNORE INTO `cards` (`name`, `rawJson`, `importedAt`, `lastUsedAt`)
+            SELECT `title`, `cardJson`, MIN(`createdAt`), MAX(`updatedAt`)
+            FROM `sessions`
+            WHERE `cardJson` IS NOT NULL AND `cardJson` != ''
+            GROUP BY `title`
+            """.trimIndent(),
+        )
+    }
+}
+
+/**
+ * 第 5 版到第 6 版：卡可以改了，所以要有版本号。
+ *
+ * 加三列，都是「谁属于谁」的记号：
+ *
+ * - `cards.revision` —— 改一次加一；
+ * - `sessions.cardId` —— 这一局是从哪张卡开出来的；
+ * - `sessions.cardRevision` —— 这一局的卡是第几版。
+ *
+ * 后两者和卡库的 revision 一比，就知道「卡改过、这一局还没跟上」，
+ * 那正是「同步角色卡」要处理的状态。
+ *
+ * 老数据留空：卡库里已有的卡从第 1 版算起；老存档没有 cardId，
+ * 只能按标题去卡库找同名的卡 —— 这条路要留着，因为确实有一批存档是
+ * 卡库出现之前开的。
+ *
+ * 三列都可空或带默认值，所以用 `ALTER TABLE ADD COLUMN` 就够，不用重建表。
+ */
+private val MIGRATION_5_6 = object : Migration(5, 6) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `cards` ADD COLUMN `revision` INTEGER NOT NULL DEFAULT 1")
+        connection.execSQL("ALTER TABLE `sessions` ADD COLUMN `cardId` INTEGER")
+        connection.execSQL("ALTER TABLE `sessions` ADD COLUMN `cardRevision` INTEGER")
+    }
+}
+
+/**
  * 打开（或第一次创建）本地数据库。
  *
  * 必须显式挂上每一个迁移。漏挂的话，装着旧版本的用户一升级就崩 ——
@@ -367,5 +517,5 @@ private val MIGRATION_3_4 = object : Migration(3, 4) {
  */
 fun createMirageDatabase(context: Context): MirageDatabase = Room
     .databaseBuilder(context, MirageDatabase::class.java, "mirage.db")
-    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
     .build()

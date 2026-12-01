@@ -23,6 +23,15 @@ data class SessionRecord(
     val cardJson: String?,
     val headMessageId: Long?,
     val updatedAt: Long,
+    /** 这一局是从卡库里哪张卡开出来的。为 null 表示老存档，只能按标题找。 */
+    val cardId: Long? = null,
+    /**
+     * 这一局的卡原文对应卡库里的第几版。
+     *
+     * 和卡库当前版本不一致就说明「卡改过、这一局还没跟上」——
+     * 那正是「同步角色卡」要处理的状态。
+     */
+    val cardRevision: Long? = null,
 )
 
 /**
@@ -36,6 +45,12 @@ data class SessionSummary(
     val title: String,
     val updatedAt: Long,
     val messageCount: Int,
+    /**
+     * 最后一条回复的开头一小段，给故事页大卡片当预览。
+     *
+     * 只取开头：卡片上那一行本来就放不下完整一段，取全了也是白白多读一列。
+     */
+    val preview: String? = null,
 )
 
 /**
@@ -57,6 +72,25 @@ data class StoredReceipt(
     val usageCost: Double?,
     val attempt: Int,
     val createdAt: Long,
+)
+
+/**
+ * 卡库里的一张角色卡。
+ *
+ * 卡原文整段存着，不拆成字段 —— 拆了之后每读一次要拼回去，
+ * 而我们从不做「按某个字段查卡」这种查询，用户只会整卡导入、整卡使用。
+ *
+ * @property lastUsedAt 最后一次用它开局的时间。列表按它排，最近用过的在前。
+ * @property revision 改一次加一。**用来判断某一局用的是不是这张卡的旧版本** ——
+ *   比时间戳可靠：同一毫秒内改两次时间可能相同，而版本号一定不同。
+ */
+data class StoredCard(
+    val id: Long,
+    val name: String,
+    val rawJson: String,
+    val importedAt: Long,
+    val lastUsedAt: Long,
+    val revision: Long = 1,
 )
 
 /**
@@ -177,6 +211,55 @@ interface ChatStore {
      * 放在内存里记会在重启后从头开始，于是新记录排到了旧记录前面，回放结果就乱了。
      */
     suspend fun nextEventSequence(sessionId: Long): Long
+
+    // ------------------------------------------------------------------
+    // 卡库
+    // ------------------------------------------------------------------
+
+    /**
+     * 往卡库里放一张卡，返回它的编号。
+     *
+     * 同名卡直接覆盖，不新增 —— 用户重复导入同一张卡多半是想「更新它」，
+     * 而不是想在库里堆出三张一模一样的。
+     */
+    suspend fun saveCard(name: String, rawJson: String, now: Long): Long
+
+    /** 卡库里的全部卡，最近用过的在前。 */
+    suspend fun listCards(): List<StoredCard>
+
+    /** 某一张卡。不存在时返回 null。 */
+    suspend fun loadCard(cardId: Long): StoredCard?
+
+    /** 记一下这张卡刚被用过。列表按它排序。 */
+    suspend fun touchCard(cardId: Long, now: Long)
+
+    /** 从卡库里删掉一张卡。已经用它开出来的存档不受影响。 */
+    suspend fun deleteCard(cardId: Long)
+
+    /**
+     * 改卡库里的卡内容，版本号加一。
+     *
+     * 版本号一变，所有用这张卡的局就都成了「落后一版」——
+     * 界面据此提示可以同步。**不主动改任何存档**：什么时候跟上由用户决定。
+     *
+     * 名字要一起传：改卡时可能把角色名也改了，只换内容的话角色库里
+     * 还挂着旧名字，和卡里写的对不上。
+     */
+    suspend fun updateCard(cardId: Long, name: String, rawJson: String, now: Long)
+
+    /**
+     * 把某一局的卡换成卡库里的新版本。
+     *
+     * 只换「这一局用哪份卡」，**不碰对话和数值变化记录** ——
+     * 换卡之后那些记录照样按老样子回放，所以已经走过的数值不会重来。
+     */
+    suspend fun syncSessionCard(
+        sessionId: Long,
+        cardJson: String,
+        cardId: Long?,
+        cardRevision: Long?,
+        updatedAt: Long,
+    )
 
     /** 删掉这一局的全部数据。 */
     suspend fun deleteSession(sessionId: Long)

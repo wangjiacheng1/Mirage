@@ -63,6 +63,17 @@ object AppSwitches {
     const val ENABLE_NETWORK_LOG_IN_DEBUG: Boolean = true
 
     /**
+     * 卡片是否用系统的实时模糊，而不是半透明。
+     *
+     * 默认关：系统模糊要 Android 12 以上，而且**滚动列表里每张卡片都模糊**
+     * 很费性能，消息流一直在滑，容易掉帧。
+     *
+     * 背景本身是柔和色晕，半透明已经能透出底色变化，观感接近且零开销。
+     * 想对比效果就把这里改成 true，低版本会自动退回半透明。
+     */
+    const val USE_REAL_BLUR: Boolean = true
+
+    /**
      * 什么时候把旧的聊天记录压成摘要。
      *
      * 默认手动：压缩是有损的，而且要多花一次钱，不该背着人做。

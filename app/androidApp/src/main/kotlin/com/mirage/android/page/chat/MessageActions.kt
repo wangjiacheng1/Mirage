@@ -1,6 +1,8 @@
 package com.mirage.android.page.chat
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,8 +18,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.res.stringResource
 import com.mirage.android.R
+import com.mirage.android.ui.theme.MirageColors
 
 /**
  * 一条消息下面的操作行。
@@ -38,52 +42,70 @@ fun MessageActions(
     if (!enabled) return
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            // 紧贴着上面那条消息。这一行是消息的附属操作，离得远了
+            // 看起来就像是下一条消息的一部分
+            .padding(top = 2.dp, bottom = 6.dp),
         horizontalArrangement = if (entry.fromUser) Arrangement.End else Arrangement.Start,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 同一句话有多个版本时才显示左右切换。
         // 只有一个版本还摆着「1/1」和两个灰按钮，只会让人以为功能坏了
         if (entry.versionCount > 1) {
-            TextButton(
-                onClick = { onSwitchVersion(-1) },
+            ActionText(
+                text = "‹",
                 enabled = entry.versionIndex > 1,
-            ) {
-                Text("‹", style = MaterialTheme.typography.bodyMedium)
-            }
+                onClick = { onSwitchVersion(-1) },
+            )
             Text(
                 text = stringResource(R.string.message_version, entry.versionIndex, entry.versionCount),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MirageColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
-            TextButton(
-                onClick = { onSwitchVersion(1) },
+            ActionText(
+                text = "›",
                 enabled = entry.versionIndex < entry.versionCount,
-            ) {
-                Text("›", style = MaterialTheme.typography.bodyMedium)
-            }
+                onClick = { onSwitchVersion(1) },
+            )
         }
 
         // 重新生成只对模型的回复有意义：用户自己说的话没什么好重新生成的
         if (!entry.fromUser) {
-            TextButton(onClick = onRegenerate) {
-                Text(
-                    stringResource(R.string.message_regenerate),
-                    style = MaterialTheme.typography.labelSmall,
-                )
-            }
+            ActionText(stringResource(R.string.message_regenerate), onClick = onRegenerate)
         }
-        TextButton(onClick = onEdit) {
-            Text(stringResource(R.string.message_edit), style = MaterialTheme.typography.labelSmall)
-        }
-        TextButton(onClick = onDelete) {
-            Text(
-                text = stringResource(R.string.message_delete),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
-            )
-        }
+        ActionText(stringResource(R.string.message_edit), onClick = onEdit)
+        ActionText(
+            text = stringResource(R.string.message_delete),
+            color = MirageColors.Error,
+            onClick = onDelete,
+        )
     }
+}
+
+/**
+ * 操作行里的一个文字按钮。
+ *
+ * 不用 `TextButton`：它自带 48dp 高的触摸区和一圈内边距，几个排在一起
+ * 会把这一行撑得比消息本身还显眼。这里自己控制内边距，只留够点的大小。
+ */
+@Composable
+private fun ActionText(
+    text: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    color: androidx.compose.ui.graphics.Color = MirageColors.TextSecondary,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        // 不能点时整体变淡，而不是直接藏起来 —— 位置留着，这一行才不会跳
+        color = if (enabled) color else MirageColors.TextTertiary,
+        modifier = Modifier
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+    )
 }
 
 /**

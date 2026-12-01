@@ -53,6 +53,8 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 cardJson = entity.cardJson,
                 headMessageId = entity.headMessageId,
                 updatedAt = entity.updatedAt,
+                cardId = entity.cardId,
+                cardRevision = entity.cardRevision,
             )
         }
     }
@@ -76,6 +78,8 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 cardJson = entity.cardJson,
                 headMessageId = entity.headMessageId,
                 updatedAt = entity.updatedAt,
+                cardId = entity.cardId,
+                cardRevision = entity.cardRevision,
             )
         }
     }
@@ -88,6 +92,7 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 title = row.title,
                 updatedAt = row.updatedAt,
                 messageCount = row.messageCount,
+                preview = row.preview,
             )
         }
     }
@@ -287,6 +292,71 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
     override suspend fun deleteVolumes(volumeIds: List<Long>) = withContext(Dispatchers.IO) {
         if (volumeIds.isNotEmpty()) dao.deleteVolumesByIds(volumeIds)
     }
+
+    // ------------------------------------------------------------------
+    // 卡库
+    // ------------------------------------------------------------------
+
+    /** 放一张卡进库。同名的话沿用它原来的编号，覆盖内容。 */
+    override suspend fun saveCard(name: String, rawJson: String, now: Long): Long =
+        withContext(Dispatchers.IO) {
+            // 先查同名的：查到就带着它的编号去覆盖，否则 REPLACE 会先删再插，
+            // 换一个新编号出来 —— 而编号换了，正用着这张卡的界面就对不上了
+            val existing = dao.cardByName(name)
+            dao.upsertCard(
+                CardEntity(
+                    id = existing?.id ?: 0,
+                    name = name,
+                    rawJson = rawJson,
+                    // 覆盖时保留最早那次导入的时间，那才是「这张卡什么时候来的」
+                    importedAt = existing?.importedAt ?: now,
+                    lastUsedAt = now,
+                    // 覆盖时也保留原来的版本号：这里只是重新导入同一份内容，
+                    // 不算「改过卡」。版本号归零会让所有用它的局误以为已经同步过
+                    revision = existing?.revision ?: 1,
+                ),
+            )
+        }
+
+    override suspend fun listCards(): List<StoredCard> = withContext(Dispatchers.IO) {
+        dao.listCards().map { it.toStored() }
+    }
+
+    override suspend fun loadCard(cardId: Long): StoredCard? = withContext(Dispatchers.IO) {
+        dao.cardById(cardId)?.toStored()
+    }
+
+    override suspend fun touchCard(cardId: Long, now: Long) = withContext(Dispatchers.IO) {
+        dao.touchCard(cardId, now)
+    }
+
+    override suspend fun deleteCard(cardId: Long) = withContext(Dispatchers.IO) {
+        dao.deleteCard(cardId)
+    }
+
+    override suspend fun updateCard(cardId: Long, name: String, rawJson: String, now: Long) =
+        withContext(Dispatchers.IO) {
+            dao.updateCard(cardId, name, rawJson, now)
+        }
+
+    override suspend fun syncSessionCard(
+        sessionId: Long,
+        cardJson: String,
+        cardId: Long?,
+        cardRevision: Long?,
+        updatedAt: Long,
+    ) = withContext(Dispatchers.IO) {
+        dao.syncSessionCard(sessionId, cardJson, cardId, cardRevision, updatedAt)
+    }
+
+    private fun CardEntity.toStored() = StoredCard(
+        id = id,
+        name = name,
+        rawJson = rawJson,
+        importedAt = importedAt,
+        lastUsedAt = lastUsedAt,
+        revision = revision,
+    )
 
     /** 删掉这一局的全部数据。 */
     override suspend fun deleteSession(sessionId: Long) = withContext(Dispatchers.IO) {

@@ -14,6 +14,9 @@ import com.mirage.engine.card.CardParseFailure
 import com.mirage.engine.card.CardParseResult
 import com.mirage.engine.card.CardStateInit
 import com.mirage.engine.card.CardEditor
+import com.mirage.engine.card.CardExtras
+import com.mirage.engine.card.CardStateEditor
+import com.mirage.engine.card.EditableStateField
 import com.mirage.engine.card.CardField
 import com.mirage.engine.card.CardStateInitializer
 import com.mirage.engine.card.CardTextSanitizer
@@ -29,6 +32,7 @@ import com.mirage.engine.prompt.TokenFit
 import com.mirage.engine.prompt.TokenBudget
 import com.mirage.engine.prompt.EntryPurpose
 import com.mirage.engine.state.StateDisplayInference
+import com.mirage.engine.state.FieldPresentation
 import com.mirage.engine.state.StateDisplayProfile
 import com.mirage.engine.llm.ProviderProfile
 import com.mirage.engine.llm.StreamError
@@ -60,6 +64,7 @@ import com.mirage.engine.store.BackupReadResult
 import com.mirage.engine.store.BackupService
 import com.mirage.engine.store.ChatStore
 import com.mirage.engine.store.ReceiptJson
+import com.mirage.engine.store.StoredCard
 import com.mirage.engine.store.StoredReceipt
 import com.mirage.engine.store.SessionRecord
 import com.mirage.engine.store.SessionSummary
@@ -73,6 +78,8 @@ import com.mirage.android.app.MirageContainer
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.config.PlaceholderStateProfile
 import com.mirage.android.data.SelectionStore
+import com.mirage.android.ui.theme.ThemeMode
+import com.mirage.android.data.ImageStore
 
 /**
  * 对话记录里的一条。
@@ -127,6 +134,28 @@ sealed interface BackupNotice {
     data class Imported(val summary: BackupImportSummary) : BackupNotice
 
     data class Failed(val code: BackupReadFailure?) : BackupNotice
+}
+
+/**
+ * 这一局的卡和角色库里那张对不对得上。
+ *
+ * 「本局设置」里那一行同步入口就是按它来显示的。
+ */
+enum class CardSyncState {
+    /** 这一局没有卡可同步：没导过卡，或者角色库里已经找不到它了。 */
+    NoCard,
+
+    /** 和角色库里那张一样，不用同步。 */
+    Latest,
+
+    /** 角色库里那张改过了，这一局还用着旧的。 */
+    Behind,
+
+    /**
+     * 说不准新旧。角色库出现之前开的老存档没记过版本号，
+     * 只能按名字找到同名卡 —— 让用户同步一次，之后就有版本号了。
+     */
+    Unknown,
 }
 
 /**
@@ -218,6 +247,33 @@ data class ChatUiState(
     val settlements: List<SettlementRecord> = emptyList(),
     /** 状态栏每一项该怎么显示（写数字还是画进度条）。 */
     val display: StateDisplayProfile = StateDisplayProfile(),
+    /**
+     * 状态栏上各项从左到右的顺序。
+     *
+     * 空表示没排过，这时状态栏自己按名字排。排过之后，收起那一行先显示
+     * 排在前面的几项 —— 这正是「让用户把最想看的放前面」的意思。
+     */
+    val hudOrder: List<String> = emptyList(),
+    /** 当前这张卡的头像文件名。没设过时为 null,界面退回显示首字。 */
+    val cardAvatar: String? = null,
+    /** 这一局的聊天页背景图文件名。没设过时为 null,用默认的那几团色晕。 */
+    val chatBackground: String? = null,
+    /** 用哪套配色：跟随系统 / 浅色 / 深色。 */
+    val themeMode: ThemeMode = ThemeMode.System,
+    /** 卡库里的全部卡，最近用过的排在前面。角色页的网格就是它。 */
+    val cards: List<StoredCard> = emptyList(),
+    /**
+     * 当前这一局用的是卡库里的第几版。为 null 表示这一局没有关联到卡库
+     * （卡库出现之前开的老存档，或者干脆没导卡）。
+     */
+    val currentCardRevision: Long? = null,
+    /**
+     * 当前这一局用的是卡库里的哪张卡。为 null 表示没关联到卡库。
+     *
+     * 判断「落没落后」要用它而不是用名字 —— 改卡时角色名也可能被改掉。
+     */
+    val currentCardId: Long? = null,
+
     /** 当前用的角色卡概况。没导入卡时为 null，这时跑的是内置占位数值。 */
     val cardSummary: CardSummary? = null,
     /**
@@ -226,6 +282,8 @@ data class ChatUiState(
      * 直接放整张卡，不把每个字段抄一份到界面状态里：抄一份就要多维护一处同步
      */
     val card: CharacterCard? = null,
+
+
     /** 导入卡失败的原因。只给分类，文案由界面决定。 */
     val cardImportFailure: CardParseFailure? = null,
     /** 全部存档，最近玩过的排在前面。 */
@@ -274,6 +332,36 @@ data class ChatUiState(
     /** 当前这段是不是就是出厂那份。界面据此决定要不要给「恢复默认」。 */
     val narrativePresetIsDefault: Boolean = true,
 ) {
+
+    /**
+     * 这一局的卡和角色库里那张对不对得上。界面据此决定给不给「同步」。
+     *
+     * 三种情况分开说，是因为「已经最新」和「不知道新旧」在界面上该写的话
+     * 完全不一样 —— 对着一局老存档说「已经是最新的」会把人误导。
+     */
+    val cardSyncState: CardSyncState
+        get() {
+            // 没导卡的局没有卡可同步
+            if (cardSummary == null) return CardSyncState.NoCard
+
+            // 按编号找，不按名字找：改卡时可能连角色名一起改了，
+            // 按名字就再也对不上，同步入口会凭空消失
+            val mine = currentCardRevision
+            val latest = currentCardId?.let { id -> cards.firstOrNull { it.id == id } }
+            if (mine == null || latest == null) {
+                // 卡库出现之前开的局，没记过用的是哪张卡的第几版。
+                // 无从判断新旧，但按名字能找到同名卡时就让用户同步一次 ——
+                // 同步完就有编号了，之后判断自然准确
+                val byName = cards.firstOrNull { it.name == cardSummary.name }
+                return if (byName == null) CardSyncState.NoCard else CardSyncState.Unknown
+            }
+            return if (latest.revision > mine) CardSyncState.Behind else CardSyncState.Latest
+        }
+
+    /** 有没有可同步的东西。两种「可以同步」的情况都算。 */
+    val cardSyncAvailable: Boolean
+        get() = cardSyncState == CardSyncState.Behind || cardSyncState == CardSyncState.Unknown
+
     /**
      * 已经压到第几轮。0 表示还没压过。只在内部判断用，不往界面上报。
      *
@@ -295,6 +383,10 @@ data class ChatUiState(
         } else {
             transcript.count { it.turn != null && it.turn <= compactedUpToTurn }
         }
+
+    /** 当前这一局的名字。没有存档时为 null。 */
+    val currentSessionTitle: String?
+        get() = sessions.firstOrNull { it.id == currentSessionId }?.title
 
     /**
      * 状态栏上「重新结算」该算哪一轮。
@@ -381,6 +473,7 @@ class ChatViewModel(
     private val settlementCoordinator: SettlementCoordinator,
     private val summaryCoordinator: SummaryCoordinator,
     private val chatStore: ChatStore,
+    private val imageStore: ImageStore,
 ) : ViewModel() {
 
     private val _state: MutableStateFlow<ChatUiState>
@@ -457,6 +550,24 @@ class ChatViewModel(
      */
     private var cardFieldNotes: String? = null
 
+    /**
+     * 用户在编辑页给状态栏各项定过的显示方式（画成什么样、满格多少、用哪个图标）。
+     *
+     * 装载卡的时候算一次存着，不要每轮现读 —— 读它要把整张卡重新解析一遍，
+     * 而「这一项画成什么样」在一局之内不会变。
+     */
+    private var savedPresentations: Map<String, FieldPresentation> = emptyMap()
+
+    /**
+     * 当前这张卡的状态栏排列顺序。空表示没排过。
+     *
+     * 存在本地、按卡分开 —— 它是「我习惯先看哪几项」的偏好，不该写进卡里。
+     */
+    private var hudOrder: List<String> = emptyList()
+
+    /** 这一局的背景图文件。和 [ChatUiState.chatBackground] 保持同步。 */
+    private var chatBackground: String? = null
+
     /** 已经结算过的最大轮次。回复定稿时加一，作为这一轮的编号。 */
     private var lastTurn: Int = 0
 
@@ -500,7 +611,8 @@ class ChatViewModel(
                 modelId = selectionStore.readModelId(profile.id)
                     ?: profile.defaultModelId.orEmpty(),
                 // 没导入卡时也要有显示方案，否则状态栏上的占位数值全都只能写数字
-                display = StateDisplayInference.infer(PlaceholderStateProfile.initialValues, schema),
+                display = displayProfileOf(PlaceholderStateProfile.initialValues),
+                hudOrder = hudOrder,
                 // 用户改过就用改过的，没改过用出厂那份。
                 // 注意「改成空串」也算改过 —— 那是「我故意一个字都不要发」
                 narrativePreset = selectionStore.readNarrativePreset()
@@ -509,6 +621,7 @@ class ChatViewModel(
                     AppSwitches.USE_GLOBAL_NARRATIVE_PRESET,
                 ),
                 narrativePresetIsDefault = selectionStore.readNarrativePreset() == null,
+                themeMode = selectionStore.readThemeMode(),
             ),
         )
         state = _state.asStateFlow()
@@ -1518,6 +1631,9 @@ class ChatViewModel(
     /** 删掉一局存档。删的是当前这局时，自动切到剩下最近的那局。 */
     fun deleteSession(targetId: Long) {
         viewModelScope.launch {
+            // 这一局配的背景图也跟着删，不然删了几局会攒下一堆没人用的图
+            imageStore.delete(selectionStore.readChatBackground(targetId))
+            selectionStore.writeChatBackground(targetId, null)
             chatStore.deleteSession(targetId)
             if (targetId == sessionId) {
                 clearCurrentSession()
@@ -1529,8 +1645,88 @@ class ChatViewModel(
 
     /** 重新读一遍存档列表。 */
     private suspend fun refreshSessions() {
+        backfillCardLibrary()
         val sessions = chatStore.listSessions()
-        _state.update { it.copy(sessions = sessions, currentSessionId = sessionId) }
+        // 卡库跟着一起刷新：它俩的「有变化」几乎总是同时发生（导卡开新局、
+        // 切存档、备份导入），分成两处调只会漏掉某一处
+        val cards = chatStore.listCards()
+        // 补卡那一步可能刚给这一局记上「用的是哪张卡的第几版」，而界面状态里
+        // 还是装载时读到的那份（老存档读到的是两个 null）。这里重新读一遍，
+        // 否则「要不要显示同步入口」会一直按过期的值判断
+        val current = sessionId?.let { chatStore.loadSession(it) }
+        _state.update {
+            it.copy(
+                sessions = sessions,
+                currentSessionId = sessionId,
+                cards = cards,
+                currentCardId = current?.cardId ?: it.currentCardId,
+                currentCardRevision = current?.cardRevision ?: it.currentCardRevision,
+            )
+        }
+    }
+
+    /**
+     * 把「存档里有卡、卡库里没有」的那些卡补进卡库。
+     *
+     * 卡库比存档晚出现，所以有两种情况会让它们对不上：
+     *
+     * - **从老版本升上来**：那时候还没有卡库，卡只存在于存档的 cardJson 里；
+     * - **导入备份**：备份文件里只有存档，没有卡库那一段。
+     *
+     * 两种情况的表现都是「聊天记录还在、角色页是空的」，看起来像卡丢了。
+     *
+     * 放在这个函数里跑，是因为它本来就是「存档或卡库有变化」的唯一出口 ——
+     * 每处各补一次的话，迟早会漏掉某一处。
+     *
+     * 已经有的卡不会被覆盖内容：卡库那边可能被用户改过，而存档里那份是旧的。
+     */
+    private suspend fun backfillCardLibrary() {
+        val library = chatStore.listCards()
+        val byId = library.associateBy { it.id }.toMutableMap()
+        // 边补边往这两张表里加：同一张卡开过好几局时，第二局要能看见
+        // 第一局刚补进去的那张。看不见的话会再存一次，
+        // 把库里的内容覆盖成第二局那份更旧的快照
+        val byName = library.associateBy { it.name }.toMutableMap()
+
+        chatStore.listSessions().forEach { summary ->
+            val session = chatStore.loadSession(summary.id) ?: return@forEach
+
+            // 已经记住用的是哪张卡了，不用再管
+            if (session.cardId != null && byId.containsKey(session.cardId)) return@forEach
+
+            val cardJson = session.cardJson?.takeIf { it.isNotBlank() } ?: return@forEach
+
+            // 库里有同名的就认它；没有才把这一局的卡补进去。
+            // 用这一局最后活动的时间当导入时间 —— 存档里没有「创建时间」这一列，
+            // 而这里只关心「它算什么时候来的」
+            val card = byName[session.title]
+                ?: chatStore.saveCard(session.title, cardJson, session.updatedAt)
+                    .let { chatStore.loadCard(it) }
+                ?: return@forEach
+            byName[card.name] = card
+            byId[card.id] = card
+
+            // 🔴 关键：把「这一局用的是哪张卡的第几版」记上。
+            //
+            // 不记的话，这一局永远处在「不知道用的哪一版」的状态：既没法判断
+            // 落没落后，而且下次改了卡名之后，这里会按旧标题又补出一张同样的卡来。
+            //
+            // 第几版要猜一下：内容和库里那份一模一样就是当前这一版；对不上说明
+            // 这一局用的是更早的某一版，具体哪一版无从得知 —— 记 0。
+            // 版本号从 1 起算，0 一定比任何真实版本早，于是会被判成「落后」，这正确
+            val revision = if (cardJson == card.rawJson) card.revision else 0L
+
+            chatStore.syncSessionCard(
+                sessionId = summary.id,
+                // 卡原文原样写回：这一局照样用自己那份快照，内容一个字不动。
+                // 这一步只是把「它是哪张卡的第几版」补上
+                cardJson = cardJson,
+                cardId = card.id,
+                cardRevision = revision,
+                // 时间也照原样，不然这一局会被顶到存档列表最前面
+                updatedAt = session.updatedAt,
+            )
+        }
     }
 
     /**
@@ -1565,6 +1761,11 @@ class ChatViewModel(
             CardPromptAssembler.settlementRules(source)
                 ?.let { CardMacros.expand(it, CardPromptAssembler.DEFAULT_USER_NAME, source.name) }
         }
+        savedPresentations = restoredCard?.let { CardStateEditor.savedPresentations(it) }.orEmpty()
+        // 状态栏顺序按卡存的，换卡要重新读一份
+        hudOrder = session.cardId?.let { selectionStore.readHudOrder(it) }.orEmpty()
+        // 背景按这一局存：同一张卡开几局可以各有各的氛围
+        chatBackground = selectionStore.readChatBackground(session.id)
 
         headMessageId = session.headMessageId
         sessionInitialValues = initialValues
@@ -1575,6 +1776,12 @@ class ChatViewModel(
                 card = restoredCard,
                 cardSummary = restoredCard?.let { summaryOf(it, schema.fields.size, init?.notes?.size ?: 0) },
                 currentSessionId = session.id,
+                // 这一局用的是哪一版卡。老存档没有这个值，为 null ——
+                // 那时不给「同步」入口，因为无从判断落后几版
+                currentCardRevision = session.cardRevision,
+                currentCardId = session.cardId,
+                cardAvatar = restoredCard?.let { CardExtras.avatarOf(it) },
+                chatBackground = chatBackground,
                 issue = null,
             )
         }
@@ -1598,7 +1805,11 @@ class ChatViewModel(
         val lineIds = line.map { it.id }.toSet()
 
         val events = chatStore.stateEventsOf(session)
-        val values = StateEventLog.replayOnLine(sessionInitialValues, events, lineIds)
+        // 回放完再按卡里现在的字段清单滤一道：卡里删掉的那一项，如果这一局
+        // 有过它的变化记录，回放会照样把它算出来，状态栏上就看着像没删掉
+        val values = schema.keepKnown(
+            StateEventLog.replayOnLine(sessionInitialValues, events, lineIds),
+        )
         val revision = StateEventLog.revisionOf(events, lineIds)
         stateStore.restore(values, revision)
 
@@ -1637,7 +1848,8 @@ class ChatViewModel(
                         versionCount = versions.size,
                     )
                 },
-                display = StateDisplayInference.infer(values, schema),
+                display = displayProfileOf(values),
+                hudOrder = hudOrder,
             )
         }
 
@@ -1656,6 +1868,10 @@ class ChatViewModel(
      */
     private fun clearCurrentSession() {
         pendingReply = false
+        // 跟着卡走，卡清了它也得清 —— 留着会让下一局拿上一张卡的图标去画状态栏
+        savedPresentations = emptyMap()
+        hudOrder = emptyList()
+        chatBackground = null
         sessionId = null
         headMessageId = null
         lastTurn = 0
@@ -1674,6 +1890,11 @@ class ChatViewModel(
                 compactionNotice = null,
                 card = null,
                 cardSummary = null,
+                // 这两个跟着卡走，卡清了它们也得清 ——
+                // 留着的话会拿上一局的编号去比版本，比出一个不存在的「可同步」
+                currentCardId = null,
+                currentCardRevision = null,
+                // cards 不清：卡库是全局的，换存档不该把卡列表清掉
                 turn = ChatTurnState(),
             )
         }
@@ -1683,47 +1904,177 @@ class ChatViewModel(
     // 改角色卡
     // ------------------------------------------------------------------
 
+    /** 读某张卡排过的顺序。没排过时是空表。 */
+    fun readHudOrder(cardId: Long): List<String> = selectionStore.readHudOrder(cardId)
+
     /**
-     * 改当前这张卡的内容。
+     * 记下某张卡的状态栏排列顺序。
      *
-     * **不清空对话、不重置状态栏。** 改几个字就把正在玩的进度清掉，没人受得了。
+     * **不写进卡**：这是「我习惯先看哪几项」的偏好，和卡本身是什么内容无关。
+     * 写进卡的话，改个顺序就会让卡升一版，所有正在玩的局都提示「卡改过了」，
+     * 而它们的内容其实一个字没变。
      *
-     * 改动在原文上做（不认识的字段原样保留），存回这一局，再重新装配提示词 ——
-     * 下一轮对话就按新内容走了。
-     *
-     * 世界观条目和状态初值这里不动：改它们会牵动状态栏的字段清单，
-     * 而清单一变，已经记下来的数值变化就对不上了。
+     * 所以它只存本地，也不影响任何一局已经记下的数值。
      */
-    fun editCard(edits: Map<CardField, String>) {
-        if (edits.isEmpty()) return
-        val current = card ?: return
-        val session = sessionId ?: return
+    fun saveHudOrder(cardId: Long, order: List<String>) {
+        selectionStore.writeHudOrder(cardId, order)
+        // 正在玩的恰好是这张卡时，界面上的顺序要立刻跟着变，不用等下次装载
+        if (_state.value.currentCardId == cardId) {
+            hudOrder = order
+            _state.update { it.copy(hudOrder = order) }
+        }
+    }
 
+    /**
+     * 换某张卡的头像。
+     *
+     * 图片已经由界面复制进本机了，这里只把文件名写进卡。
+     * 写进卡而不是存本地：头像是「这个角色长什么样」，属于卡的一部分，
+     * 换台设备导入这张卡，它该跟着过去（图没跟过去就退回显示首字）。
+     *
+     * 旧的那张图顺手删掉，不然换几次头像就在手机里攒下一堆没人用的文件。
+     */
+    fun changeAvatar(cardId: Long, fileName: String?) {
         viewModelScope.launch {
-            val text = CardEditor.applyEdits(current.rawJsonText(), edits) ?: return@launch
-            val parsed = CharacterCardParser.parse(text)
-            if (parsed !is CardParseResult.Success) {
-                // 改出来的东西读不回来说明哪里出了问题。宁可不保存，
-                // 也不能把一张读不了的卡写进存档
-                _state.update { it.copy(cardImportFailure = (parsed as CardParseResult.Failure).code) }
-                return@launch
-            }
+            val stored = chatStore.loadCard(cardId) ?: return@launch
+            val parsed = CharacterCardParser.parse(stored.rawJson) as? CardParseResult.Success
+                ?: return@launch
 
-            chatStore.updateSessionCard(session, text, currentTimeMillis())
-            card = parsed.card
-            cardFieldNotes = CardPromptAssembler.settlementRules(parsed.card)
-                ?.let { CardMacros.expand(it, CardPromptAssembler.DEFAULT_USER_NAME, parsed.card.name) }
+            val previous = CardExtras.avatarOf(parsed.card)
+            val text = CardExtras.withAvatar(parsed.card, fileName)
 
-            _state.update {
-                it.copy(
-                    card = parsed.card,
-                    cardSummary = summaryOf(parsed.card, schema.fields.size, 0),
-                    cardImportFailure = null,
-                )
+            chatStore.updateCard(cardId, stored.name, text, currentTimeMillis())
+            if (previous != fileName) imageStore.delete(previous)
+
+            // 正在玩的就是这张卡时，编辑页和聊天页要立刻看到新头像
+            if (_state.value.currentCardId == cardId) {
+                _state.update { it.copy(cardAvatar = fileName) }
             }
             refreshSessions()
         }
     }
+
+    /**
+     * 换这一局的聊天页背景。传 null 表示去掉，回到默认的那几团色晕。
+     *
+     * 按存档存，不按卡存：同一张卡开几局，各自可以有不同的氛围。
+     * 也不写进卡 —— 背景是「我想看着什么读故事」，和角色是谁无关。
+     */
+    /** 换配色。立刻生效，并记下来下次启动还是这套。 */
+    fun setThemeMode(mode: ThemeMode) {
+        selectionStore.writeThemeMode(mode)
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun changeChatBackground(fileName: String?) {
+        val target = sessionId ?: return
+        val previous = chatBackground
+
+        selectionStore.writeChatBackground(target, fileName)
+        chatBackground = fileName
+        _state.update { it.copy(chatBackground = fileName) }
+
+        // 换掉的那张图没人再用了
+        if (previous != fileName) imageStore.delete(previous)
+    }
+
+    /**
+     * 改卡库里的这张卡。
+     *
+     * 🔴 **改的是卡库那一份，不是当前这一局的快照。**
+     * 卡库是「这张卡长什么样」，存档是「我当时用的是哪个版本」——
+     * 两者分开，才能做到「改了卡、旧故事保持原样、想跟上的时候再同步」。
+     *
+     * 改完版本号加一，所有用这张卡的局都会变成「落后一版」，
+     * 界面据此提示可以同步。
+     *
+     * 正在玩的那一局不受影响：它还用着自己那份卡，要跟上得自己去点同步。
+     */
+    fun editCard(
+        cardId: Long,
+        edits: Map<CardField, String>,
+        /** 状态栏字段。为 null 表示这次没动它们。 */
+        stateFields: List<EditableStateField>? = null,
+    ) {
+        if (edits.isEmpty() && stateFields == null) return
+
+        viewModelScope.launch {
+            // 从卡库读原文，而不是用当前这一局的那份 —— 这一局可能用的是旧版本，
+            // 拿它去改会把卡库里新改的内容覆盖掉
+            val stored = chatStore.loadCard(cardId) ?: return@launch
+
+            // 两种改动都落在同一份原文上，必须一个接一个改：各改各的话，
+            // 后写的那份会把先写的盖掉
+            var text = if (edits.isEmpty()) {
+                stored.rawJson
+            } else {
+                CardEditor.applyEdits(stored.rawJson, edits) ?: return@launch
+            }
+
+            if (stateFields != null) {
+                val mid = CharacterCardParser.parse(text) as? CardParseResult.Success ?: return@launch
+                text = CardStateEditor.apply(mid.card, stateFields) ?: return@launch
+            }
+
+            val parsed = CharacterCardParser.parse(text)
+            if (parsed !is CardParseResult.Success) {
+                // 改出来的东西读不回来说明哪里出了问题。宁可不保存，
+                // 也不能把一张读不了的卡写进卡库
+                _state.update { it.copy(cardImportFailure = (parsed as CardParseResult.Failure).code) }
+                return@launch
+            }
+
+            // 改了角色名就跟着改库里的名字。但重名不行 —— 卡库按名字认卡，
+            // 撞上别人的名字会写不进去，这时保留原名，内容照改
+            val taken = chatStore.listCards().any { it.id != cardId && it.name == parsed.card.name }
+            val name = if (taken) stored.name else parsed.card.name
+
+            chatStore.updateCard(cardId, name, text, currentTimeMillis())
+            refreshSessions()
+        }
+    }
+
+    /**
+     * 把当前这一局的卡换成卡库里的最新版。
+     *
+     * 换完要重新装载一次：卡变了，字段清单、开局值、结算规则都得跟着变。
+     * **已有数值保留** —— 换卡只换「基线」，那些已经记下来的变化照样回放，
+     * 所以走过的数值不会重来。新卡里多出来的字段会拿到它的初始值。
+     *
+     * 生成中不给同步：中途换卡会让这一轮按旧卡写的内容配上新卡的状态，
+     * 两边对不上。等这一轮结束再同步没有任何损失。
+     */
+    fun syncCurrentCard() {
+        val target = sessionId ?: return
+        if (_state.value.turn.isActive) return
+
+        viewModelScope.launch {
+            val session = chatStore.loadSession(target) ?: return@launch
+            val stored = resolveCard(session) ?: return@launch
+
+            chatStore.syncSessionCard(
+                sessionId = target,
+                cardJson = stored.rawJson,
+                cardId = stored.id,
+                cardRevision = stored.revision,
+                updatedAt = currentTimeMillis(),
+            )
+            // 重新装载：卡变了，字段清单和开局值都要重新推导
+            chatStore.loadSession(target)?.let { applySession(it) }
+            refreshSessions()
+        }
+    }
+
+    /**
+     * 找出某一局用的是卡库里的哪张卡。
+     *
+     * 优先按 cardId；老存档没有它，就按标题去卡库里找同名的 ——
+     * 卡库出现之前开的那些局只有这样才找得回来。
+     */
+    private suspend fun resolveCard(session: SessionRecord): StoredCard? =
+        session.cardId?.let { chatStore.loadCard(it) }
+            ?: chatStore.listCards().firstOrNull { it.name == session.title }
+
 
     // ------------------------------------------------------------------
     // 备份
@@ -1798,6 +2149,43 @@ class ChatViewModel(
 
     fun dismissCardImportFailure() = _state.update { it.copy(cardImportFailure = null) }
 
+    /**
+     * 用卡库里的某一张卡开一局新的。
+     *
+     * 走的是和导入完全相同的路子（`applyCard`）—— 一枚卡从文件进来还是从库里来，
+     * 之后要做的事一模一样，没有第二套逻辑的必要。
+     */
+    fun startWithCard(cardId: Long) {
+        viewModelScope.launch {
+            val stored = chatStore.loadCard(cardId) ?: return@launch
+            when (val parsed = CharacterCardParser.parse(stored.rawJson)) {
+                is CardParseResult.Failure ->
+                    _state.update { it.copy(cardImportFailure = parsed.code) }
+
+                is CardParseResult.Success -> {
+                    // 记一下刚用过，列表会把它排到最前面
+                    chatStore.touchCard(cardId, currentTimeMillis())
+                    applyCard(parsed.card)
+                }
+            }
+        }
+    }
+
+    /** 从卡库里删掉一张卡。已经用它开出来的存档不受影响。 */
+    fun deleteCardFromLibrary(cardId: Long) {
+        viewModelScope.launch {
+            // 先把头像删掉再删卡：卡一没，就再也查不到它用哪张图了，
+            // 那个文件会永远留在手机里没人认领
+            chatStore.loadCard(cardId)?.let { stored ->
+                CharacterCardParser.parse(stored.rawJson)
+                    .let { it as? CardParseResult.Success }
+                    ?.let { imageStore.delete(CardExtras.avatarOf(it.card)) }
+            }
+            chatStore.deleteCard(cardId)
+            refreshSessions()
+        }
+    }
+
     private suspend fun applyCard(imported: CharacterCard) {
         // 先清干净再装新的：轮次编号、结算记录、对照表都要归零，
         // 否则新局第 1 轮的回执会挂到旧局第 1 轮那条消息上
@@ -1817,15 +2205,36 @@ class ChatViewModel(
         // 当成真内容，直接写进状态栏的文字项里
         cardFieldNotes = CardPromptAssembler.settlementRules(imported)
             ?.let { CardMacros.expand(it, CardPromptAssembler.DEFAULT_USER_NAME, imported.name) }
+        savedPresentations = CardStateEditor.savedPresentations(imported)
         lastTurn = 0
 
         // 导卡 = 开新的一局。旧的那一局连着它的消息和变化记录都留在库里，
         // 不删 —— 用户大概还想回去接着玩，而「导入会清空当前对话」
         // 说的是清空界面上这一局，不是把以前玩过的都毁掉
+        val now = currentTimeMillis()
+        // 卡进库。存档各自带着自己的卡原文，所以卡库只是「我有哪些卡」这份清单，
+        // 删掉库里的卡不会影响已经开出来的局
+        val cardId = chatStore.saveCard(
+            name = imported.name,
+            rawJson = imported.rawJsonText(),
+            now = now,
+        )
+        // 刚存进去的那一版就是这一局用的版本。取回来而不是自己算，
+        // 是因为「重复导入算不算新版本」这件事由卡库说了算
+        val revision = chatStore.loadCard(cardId)?.revision
+
         sessionId = chatStore.createSession(
             title = imported.name,
             cardJson = imported.rawJsonText(),
-            createdAt = currentTimeMillis(),
+            createdAt = now,
+        )
+        // 记下这一局用的是哪张卡的第几版 —— 之后才能判断它有没有落后
+        chatStore.syncSessionCard(
+            sessionId = sessionId!!,
+            cardJson = imported.rawJsonText(),
+            cardId = cardId,
+            cardRevision = revision,
+            updatedAt = now,
         )
         headMessageId = null
         messageIdByTurn.clear()
@@ -1854,7 +2263,8 @@ class ChatViewModel(
             current.copy(
                 transcript = listOfNotNull(openingEntry),
                 settlements = emptyList(),
-                display = StateDisplayInference.infer(initialValues, schema),
+                display = displayProfileOf(initialValues),
+                hudOrder = hudOrder,
                 card = imported,
                 cardSummary = CardSummary(
                     name = imported.name,
@@ -1863,6 +2273,8 @@ class ChatViewModel(
                     noteCount = init?.notes?.size ?: 0,
                     hasSettlementRules = CardPromptAssembler.settlementRules(imported) != null,
                 ),
+                currentCardRevision = revision,
+                currentCardId = cardId,
                 cardImportFailure = null,
                 issue = null,
                 currentSessionId = sessionId,
@@ -1877,6 +2289,14 @@ class ChatViewModel(
      * 手写而不是用生成式写法，是为了避免依赖较新的辅助接口 ——
      * 这一层换成依赖注入框架后会整体删掉，不值得为它引入不确定性。
      */
+    /**
+     * 状态栏每一项画成什么样。
+     *
+     * 先按命名猜一遍，再把用户自己定过的盖上去 —— 猜是兜底，用户说了算。
+     */
+    private fun displayProfileOf(values: Map<String, StateValue>): StateDisplayProfile =
+        StateDisplayInference.infer(values, schema).overriddenBy(savedPresentations)
+
     /** 把一张状态栏里的占位换成真名字。 */
     private fun expandMacros(values: Map<String, StateValue>, charName: String) =
         CardMacros.expand(values, CardPromptAssembler.DEFAULT_USER_NAME, charName)
@@ -1905,6 +2325,7 @@ class ChatViewModel(
             settlementCoordinator = container.settlementCoordinator,
             summaryCoordinator = container.summaryCoordinator,
             chatStore = container.chatStore,
+            imageStore = container.imageStore,
         ) as T
     }
 }

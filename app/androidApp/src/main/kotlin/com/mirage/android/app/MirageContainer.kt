@@ -11,6 +11,7 @@ import com.mirage.engine.store.ChatStore
 import com.mirage.engine.store.createRoomChatStore
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.data.SelectionStore
+import com.mirage.android.data.ImageStore
 
 /**
  * 把各个组件装配起来。
@@ -56,6 +57,9 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
      * 没有任何理由再建一套。
      */
     val summaryCoordinator: SummaryCoordinator = SummaryCoordinator(chatClient)
+
+    /** 用户自己选的图片:头像、聊天页背景、自定义图标。只存本机。 */
+    val imageStore: ImageStore = ImageStore(context)
 
     /** 存档读写。角色卡、对话记录、状态栏变化都从这里进出数据库。 */
     val chatStore: ChatStore = createRoomChatStore(context)

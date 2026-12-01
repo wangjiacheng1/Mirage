@@ -117,6 +117,63 @@ class StateEventLogTest {
     }
 
     @Test
+    fun 换一份开局值之后走过的数值保持不变() {
+        // 这就是「同步角色卡」靠的那条性质：换卡只换开局值，
+        // 已经记下来的变化照样回放一遍，所以玩到一半的数值不会被打回去
+        val 新开局值 = mapOf(
+            "某组/甲" to StateValue.IntValue(100),
+            "某组/乙" to StateValue.StringValue("门厅"),
+        )
+
+        val values = StateEventLog.replayOnLine(新开局值, events, setOf(1L, 2L))
+
+        // 甲有过变化，所以保持走到的那个值，不会跟着新开局值回到 100
+        assertEquals(StateValue.IntValue(30), values["某组/甲"])
+    }
+
+    @Test
+    fun 新卡里多出来的项按它的开局值出现() {
+        // 卡里加了一项，这一局从来没有关于它的变化记录 ——
+        // 回放完它就停在开局值上，正好是「新字段带着初始值出现在状态栏」
+        val 新开局值 = mapOf(
+            "某组/甲" to StateValue.IntValue(60),
+            "某组/乙" to StateValue.StringValue("门厅"),
+            "某组/丙" to StateValue.IntValue(5),
+        )
+
+        val values = StateEventLog.replayOnLine(新开局值, events, setOf(1L, 2L))
+
+        assertEquals(StateValue.IntValue(5), values["某组/丙"])
+        assertEquals(StateValue.IntValue(30), values["某组/甲"])
+    }
+
+    @Test
+    fun 卡里删掉的项要按字段清单滤掉() {
+        // 卡里删了「乙」，但这一局有过关于它的变化记录，回放照样会把它算出来。
+        // 光回放的话，用户在编辑页删了一项，状态栏上那一项还在，看着像没删掉。
+        val 新开局值 = mapOf("某组/甲" to StateValue.IntValue(60))
+        val 新清单 = StateSchema(fields = mapOf("某组/甲" to FieldSpec(type = FieldType.Int)))
+
+        val 回放结果 = StateEventLog.replayOnLine(新开局值, events, setOf(1L, 2L, 3L))
+        // 回放本身不认识「卡里有没有这一项」，所以它还在
+        assertEquals(StateValue.StringValue("走廊"), 回放结果["某组/乙"])
+
+        val 状态栏 = 新清单.keepKnown(回放结果)
+
+        assertEquals(listOf("某组/甲"), 状态栏.keys.toList())
+        assertEquals(StateValue.IntValue(30), 状态栏["某组/甲"])
+    }
+
+    @Test
+    fun 字段清单是空的时候不滤() {
+        // 清单为空说明这张卡压根没有状态玩法，这时状态栏整个不显示；
+        // 而万一是卡读岔了，滤一道会让用户以为数值全丢了
+        val values = mapOf("某组/甲" to StateValue.IntValue(60))
+
+        assertEquals(values, StateSchema(fields = emptyMap()).keepKnown(values))
+    }
+
+    @Test
     fun 结算结果能转成要存的变化记录() {
         val receipt = SettlementReceipt(
             turn = 1,

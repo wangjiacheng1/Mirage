@@ -1,6 +1,7 @@
 package com.mirage.android.data
 
 import android.content.Context
+import com.mirage.android.ui.theme.ThemeMode
 
 /**
  * 记住使用者选过的接入点和模型名。
@@ -65,11 +66,78 @@ class SelectionStore(context: Context) {
         preferences.edit().putBoolean(KEY_PRESET_ENABLED, enabled).apply()
     }
 
+    /**
+     * 状态栏上各项的排列顺序。没排过时返回空表。
+     *
+     * **按卡分开存**：每张卡的状态栏项都不一样，共用一份的话，
+     * 换一张卡就会拿着上一张卡的项名去排，等于没排过。
+     *
+     * 存在本地而不写进卡：这纯属「我习惯先看哪几项」的偏好，
+     * 写进卡会让所有正在玩的局都提示「卡改过了」。
+     */
+    fun readHudOrder(cardId: Long): List<String> =
+        preferences.getString(KEY_HUD_ORDER_PREFIX + cardId, null)
+            ?.split(SEPARATOR)
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+
+    fun writeHudOrder(cardId: Long, paths: List<String>) {
+        preferences.edit()
+            .putString(KEY_HUD_ORDER_PREFIX + cardId, paths.joinToString(SEPARATOR))
+            .apply()
+    }
+
+    /**
+     * 这一局的聊天页背景图文件名。没设过时返回 null。
+     *
+     * **按存档分开存**:同一张卡开几局,各自可以有不同的氛围。
+     * 存文件名不存完整路径 —— 私有目录的路径换台设备就变了。
+     */
+    fun readChatBackground(sessionId: Long): String? =
+        preferences.getString(KEY_BACKGROUND_PREFIX + sessionId, null)
+
+    /** 传 null 表示去掉背景,回到默认的那几团色晕。 */
+    fun writeChatBackground(sessionId: Long, fileName: String?) {
+        preferences.edit().apply {
+            if (fileName == null) {
+                remove(KEY_BACKGROUND_PREFIX + sessionId)
+            } else {
+                putString(KEY_BACKGROUND_PREFIX + sessionId, fileName)
+            }
+        }.apply()
+    }
+
+    /**
+     * 用哪套配色：跟随系统 / 浅色 / 深色。没设过时跟随系统。
+     *
+     * 存枚举的名字而不是序号：以后在中间插一个新选项，序号会整体错位，
+     * 老用户的设置就变成了别的值。
+     */
+    fun readThemeMode(): ThemeMode {
+        val saved = preferences.getString(KEY_THEME, null) ?: return ThemeMode.System
+        return ThemeMode.entries.firstOrNull { it.name == saved } ?: ThemeMode.System
+    }
+
+    fun writeThemeMode(mode: ThemeMode) {
+        preferences.edit().putString(KEY_THEME, mode.name).apply()
+    }
+
     private companion object {
         const val FILE_NAME = "mirage_selection"
         const val KEY_PROVIDER = "provider"
         const val KEY_MODEL_PREFIX = "model."
         const val KEY_PRESET = "narrative_preset"
         const val KEY_PRESET_ENABLED = "narrative_preset_enabled"
+        const val KEY_HUD_ORDER_PREFIX = "hud_order."
+        const val KEY_BACKGROUND_PREFIX = "chat_bg."
+        const val KEY_THEME = "theme_mode"
+
+        /**
+         * 几项之间的分隔符。
+         *
+         * 用换行而不是逗号或斜杠：项的路径里本来就带斜杠（分组/项名），
+         * 名字里也可能有逗号，而换行不会出现在路径里。
+         */
+        const val SEPARATOR = "\n"
     }
 }

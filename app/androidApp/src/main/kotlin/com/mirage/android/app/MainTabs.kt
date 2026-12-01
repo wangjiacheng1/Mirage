@@ -1,6 +1,13 @@
 package com.mirage.android.app
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,8 +16,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -18,20 +23,23 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.mirage.android.page.character.CardDetailDialog
-import com.mirage.android.page.character.CardImportSection
-import com.mirage.android.page.chat.BackupSection
+import com.mirage.android.page.character.CardEditScreen
+import com.mirage.android.page.character.CharacterScreen
+import com.mirage.android.page.story.StoryScreen
 import com.mirage.android.page.chat.ChatScreen
+import com.mirage.android.page.chat.ChatSettingsScreen
 import com.mirage.android.page.chat.ChatViewModel
-import com.mirage.android.page.chat.CompactionSection
-import com.mirage.android.page.chat.ContextUsageBar
-import com.mirage.android.page.chat.NarrativePresetSection
-import com.mirage.android.page.chat.SessionListSection
 import com.mirage.android.R
-import com.mirage.android.page.chat.ConfigPanel
+import com.mirage.android.ui.theme.MirageColors
+import com.mirage.android.page.settings.SettingsScreen
+import com.mirage.engine.card.CardExtras
+import com.mirage.engine.card.CardParseResult
+import com.mirage.engine.card.CharacterCardParser
 
 /** 底部三个页签。 */
 enum class MainTab {
@@ -43,6 +51,18 @@ enum class MainTab {
 
     /** 我的：接入点与密钥、备份、压缩、叙事要求。 */
     Settings,
+}
+
+/** 「故事」页签里现在停在哪一层。 */
+enum class StoryLayer {
+    /** 存档列表。第一次点「故事」看到的就是它。 */
+    Sessions,
+
+    /** 聊天页。在列表里点一局才进来。 */
+    Chat,
+
+    /** 本局设置。从聊天页右上角进来。 */
+    ChatSettings,
 }
 
 /**
@@ -63,28 +83,160 @@ enum class MainTab {
  */
 @Composable
 fun MainTabs(viewModel: ChatViewModel) {
+    val state by viewModel.state.collectAsState()
     var tab by remember { mutableStateOf(MainTab.Story) }
+
+    /**
+     * 「故事」这个页签里现在是哪一层。
+     *
+     * 从外到里是：存档列表 → 聊天页 → 本局设置。**这个状态跨页签保留** ——
+     * 用户切到「角色」看卡、再切回来，应该还在刚才那局里，而不是被扔回列表。
+     * 只有点了返回才回到列表。
+     */
+    var storyLayer by remember { mutableStateOf(StoryLayer.Sessions) }
+
+    /**
+     * 「角色」页签里正在编辑哪张卡。为 null 表示停在卡片网格那一层。
+     *
+     * 存卡编号而不是整张卡：卡被改过之后，界面状态里那份会更新，
+     * 存着旧对象的话编辑页里显示的还是改之前的内容。
+     */
+    var editingCardId by remember { mutableStateOf<Long?>(null) }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
-                MainTab.Story -> ChatScreen(viewModel)
-                MainTab.Character -> CharacterTab(viewModel)
-                MainTab.Settings -> SettingsTab(viewModel)
+                MainTab.Story -> when (storyLayer) {
+                    StoryLayer.Sessions -> StoryScreen(
+                        viewModel = viewModel,
+                        onOpenSession = { sessionId ->
+                            viewModel.openSession(sessionId)
+                            storyLayer = StoryLayer.Chat
+                        },
+                        // 新建：跳去角色库挑一张卡。那才是「选谁陪我玩」的地方，
+                        // 在这里再摆一个选卡列表只会把同一件事做两遍
+                        onNewStory = { tab = MainTab.Character },
+                    )
+
+                    StoryLayer.Chat -> ChatScreen(
+                        viewModel = viewModel,
+                        // 进聊天页只有一条路：在存档列表里点一局。所以返回键总是给
+                        onBack = { storyLayer = StoryLayer.Sessions },
+                        onSettings = { storyLayer = StoryLayer.ChatSettings },
+                    )
+
+                    StoryLayer.ChatSettings -> ChatSettingsScreen(
+                        viewModel = viewModel,
+                        onBack = { storyLayer = StoryLayer.Chat },
+                    )
+                }
+
+                MainTab.Character -> {
+                    val editing = editingCardId?.let { id -> state.cards.firstOrNull { it.id == id } }
+                    // 认卡原文做缓存键：正文在流式输出时这里每来一个字就重组一次，
+                    // 不缓存的话整张卡会被反复解析
+                    val parsed = remember(editing?.rawJson) {
+                        editing?.let {
+                            CharacterCardParser.parse(it.rawJson) as? CardParseResult.Success
+                        }
+                    }
+                    if (editing != null && parsed != null) {
+                        CardEditScreen(
+                            card = parsed.card,
+                            onSave = { edits, stateFields ->
+                                viewModel.editCard(editing.id, edits, stateFields)
+                            },
+                            onBack = { editingCardId = null },
+                            onSaveOrder = { order -> viewModel.saveHudOrder(editing.id, order) },
+                            savedOrder = viewModel.readHudOrder(editing.id),
+                            avatar = CardExtras.avatarOf(parsed.card),
+                            onChangeAvatar = { name -> viewModel.changeAvatar(editing.id, name) },
+                        )
+                    } else {
+                        CharacterScreen(
+                            viewModel = viewModel,
+                            onEditCard = { editingCardId = it.id },
+                        )
+                    }
+                }
+
+                MainTab.Settings -> SettingsScreen(viewModel)
             }
         }
 
-        NavigationBar {
+        BottomBar(current = tab, onSelect = { tab = it })
+    }
+}
+
+/**
+ * 底部导航条。
+ *
+ * 没用 Material 自带的 `NavigationBar`：它会给选中项加一个胶囊形底色，
+ * 而设计稿是「图标变深 + 文字变深」这种更轻的表达。与其去覆盖它的默认样式，
+ * 不如直接用一行三等分，代码还更好读。
+ */
+@Composable
+private fun BottomBar(current: MainTab, onSelect: (MainTab) -> Unit) {
+    Column {
+        HorizontalDivider(color = MirageColors.Divider)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                // 半透明，让背景的色晕透上来 —— 实色白会在这里切出一条硬边
+                .background(MirageColors.GlassSurface)
+                .navigationBarsPadding()
+                .padding(top = 4.dp),
+        ) {
             MainTab.entries.forEach { entry ->
-                NavigationBarItem(
-                    selected = tab == entry,
-                    onClick = { tab = entry },
-                    // 先不配图标：这一轮只做结构，图标跟着后面的视觉一起定
-                    icon = { Text(labelOf(entry)) },
+                BottomBarItem(
+                    tab = entry,
+                    selected = current == entry,
+                    onClick = { onSelect(entry) },
+                    modifier = Modifier.weight(1f),
                 )
             }
         }
     }
+}
+
+/** 底部导航里的一项：图标 + 名字。 */
+@Composable
+private fun BottomBarItem(
+    tab: MainTab,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            // 去掉点击水波：整条导航是浅色的，水波在这里显得很吵
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Image(
+            painter = painterResource(iconOf(tab, selected)),
+            contentDescription = labelOf(tab),
+            modifier = Modifier.size(22.dp),
+        )
+        Text(
+            text = labelOf(tab),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selected) MirageColors.TextPrimary else MirageColors.TextTertiary,
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+/** 选中和没选中是两张不同的图，不靠改颜色 —— 设计稿里两者的粗细也不一样。 */
+private fun iconOf(tab: MainTab, selected: Boolean): Int = when (tab) {
+    MainTab.Story -> if (selected) R.drawable.icon_story_selected else R.drawable.icon_story_unselected
+    MainTab.Character -> if (selected) R.drawable.icon_role_selected else R.drawable.icon_role_unselected
+    MainTab.Settings -> if (selected) R.drawable.icon_setting_selected else R.drawable.icon_setting_unselected
 }
 
 @Composable
@@ -94,115 +246,9 @@ private fun labelOf(tab: MainTab): String = when (tab) {
     MainTab.Settings -> stringResource(R.string.tab_settings)
 }
 
-/**
- * 角色页：这一局用的是哪张卡，以及导入、查看、改写。
- *
- * 和「我的」分开，是因为换卡和改卡是跟着剧情走的事，
- * 而密钥、备份那些配一次就不碰了。
- */
-@Composable
-private fun CharacterTab(viewModel: ChatViewModel) {
-    val state by viewModel.state.collectAsState()
-    var showCardDetail by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        SectionTitle(stringResource(R.string.tab_character))
 
-        CardImportSection(
-            summary = state.cardSummary,
-            failure = state.cardImportFailure,
-            onImport = viewModel::importCard,
-            onDismissFailure = viewModel::dismissCardImportFailure,
-            onShowDetail = { showCardDetail = true },
-        )
-    }
 
-    if (showCardDetail) {
-        state.card?.let { card ->
-            CardDetailDialog(
-                card = card,
-                stateFieldCount = state.cardSummary?.stateFieldCount ?: 0,
-                onSave = { field, text -> viewModel.editCard(mapOf(field to text)) },
-                onDismiss = { showCardDetail = false },
-            )
-        }
-    }
-}
-
-/**
- * 我的：配一次就基本不动的东西，和偶尔用一次的维护操作。
- *
- * 顺序按「多久碰一次」排：模型通道（配一次）→ 叙事要求（偶尔调）→
- * 上下文与压缩（长会话时看）→ 存档与备份（偶尔）。
- */
-@Composable
-private fun SettingsTab(viewModel: ChatViewModel) {
-    val state by viewModel.state.collectAsState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-    ) {
-        SectionTitle(stringResource(R.string.settings_section_channel))
-        ConfigPanel(
-            state = state,
-            onSelectProvider = viewModel::selectProvider,
-            onModelChange = viewModel::updateModelId,
-            onSaveCredential = viewModel::saveCredential,
-            onClearCredential = viewModel::clearCredential,
-        )
-
-        Divider()
-
-        NarrativePresetSection(
-            text = state.narrativePreset,
-            enabled = state.narrativePresetEnabled,
-            isDefault = state.narrativePresetIsDefault,
-            onEnabledChange = viewModel::setNarrativePresetEnabled,
-            onSave = viewModel::updateNarrativePreset,
-            onReset = viewModel::resetNarrativePreset,
-        )
-
-        Divider()
-
-        ContextUsageBar(breakdown = state.tokenBreakdown)
-
-        CompactionSection(
-            compactedTurnCount = state.compactedTurnCount,
-            volumeCount = state.volumes.size,
-            compacting = state.compacting,
-            notice = state.compactionNotice,
-            onCompact = viewModel::compactNow,
-            onDismissNotice = viewModel::dismissCompactionNotice,
-        )
-
-        Divider()
-
-        SessionListSection(
-            sessions = state.sessions,
-            currentSessionId = state.currentSessionId,
-            onOpen = viewModel::openSession,
-            onDelete = viewModel::deleteSession,
-        )
-
-        Divider()
-
-        BackupSection(
-            notice = state.backupNotice,
-            onExport = viewModel::exportBackup,
-            onImport = viewModel::importBackup,
-            onUnreadable = viewModel::reportBackupUnreadable,
-            onDismissNotice = viewModel::dismissBackupNotice,
-        )
-    }
-}
 
 /** 页签里的小标题。 */
 @Composable

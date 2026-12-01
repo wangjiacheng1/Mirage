@@ -39,6 +39,23 @@ enum class FieldDisplay {
 data class FieldPresentation(
     val display: FieldDisplay,
     val maxPath: String? = null,
+    /**
+     * 进度条满格的值，直接写一个数。
+     *
+     * 和 [maxPath] 是两种写法：那个是「满值存在另一项里，会跟着变」，
+     * 这个是「满值就是这么多」。两个都有时用这一个 —— 它是用户自己填的，
+     * 比从命名猜出来的那一项更可信。
+     *
+     * 它同样只用来画进度条，不参与「改不改得了」的判断。
+     */
+    val maxValue: Double? = null,
+
+    /**
+     * 状态栏上这一项前面放哪个图标。null 表示不放。
+     *
+     * 只存一个代号，具体是哪张图由界面那边认 —— 引擎不该知道有哪些图片。
+     */
+    val icon: String? = null,
 )
 
 /**
@@ -52,6 +69,15 @@ data class StateDisplayProfile(
     val fields: Map<String, FieldPresentation> = emptyMap(),
 ) {
     fun of(path: String): FieldPresentation? = fields[path]
+
+    /**
+     * 用户自己定过的那些盖在猜出来的结果上。
+     *
+     * 猜是兜底，用户说了算 —— 他在编辑页点过「这一项画成进度条」之后，
+     * 就不该再被我们的命名猜测改回去。
+     */
+    fun overriddenBy(saved: Map<String, FieldPresentation>): StateDisplayProfile =
+        if (saved.isEmpty()) this else StateDisplayProfile(fields + saved)
 }
 
 /**

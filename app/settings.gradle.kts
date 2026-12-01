@@ -17,6 +17,10 @@
 
 pluginManagement {
     repositories {
+        // 国内镜像放在最前面：mavenCentral 在部分网络环境下会被挡（返回 403），
+        // 缓存一旦被清空就再也拉不回来，整个工程编译不了
+        maven("https://maven.aliyun.com/repository/gradle-plugin")
+        maven("https://maven.aliyun.com/repository/public")
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
@@ -33,6 +37,7 @@ dependencyResolutionManagement {
     // 禁止各模块自己声明仓库，统一在这里管，避免依赖来源失控
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
+        maven("https://maven.aliyun.com/repository/public")
         google()
         mavenCentral()
     }

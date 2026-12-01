@@ -51,6 +51,20 @@ data class StateSchema(
     val knownPaths: Set<String> = fields.keys
 
     fun specOf(path: String): FieldSpec? = fields[path]
+
+    /**
+     * 只留下这份清单里还有的项。
+     *
+     * 用在回放完变化记录之后。卡里删掉的那一项，如果这一局有过关于它的变化记录，
+     * 回放会照样把它算出来 —— 不滤这一道的话，用户在编辑页删了一项，
+     * 状态栏上那一项还在，看着像没删掉。
+     *
+     * 清单本身是空的时候不滤：那说明这张卡压根没有状态玩法，
+     * 这时状态栏整个不显示，滤不滤都一样；而万一是卡读岔了，
+     * 滤一道会让用户以为数值全丢了。
+     */
+    fun keepKnown(values: Map<String, StateValue>): Map<String, StateValue> =
+        if (fields.isEmpty()) values else values.filterKeys { it in knownPaths }
 }
 
 enum class SchemaOrigin {

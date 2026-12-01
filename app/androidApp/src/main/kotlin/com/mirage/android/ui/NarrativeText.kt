@@ -1,6 +1,5 @@
 package com.mirage.android.ui
 
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -10,6 +9,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.mirage.engine.text.InlineMarkup
 import com.mirage.engine.text.MarkupStyle
+import com.mirage.android.ui.theme.MirageColors
 
 /**
  * 把正文的标记渲染成带样式的文字。
@@ -17,13 +17,20 @@ import com.mirage.engine.text.MarkupStyle
  * 解析在引擎那边做（纯算、有单测），这里只负责「每种样式长什么样」——
  * 颜色和字重是跟着主题走的，放进引擎就改不动了。
  *
- * 角色扮演的排版约定：`*动作*` 用斜体、台词用引号并稍微提亮，
- * 这两样不渲染的话，满屏星号会让正文很难读。
+ * ## 三层文字
+ *
+ * 读的人要能一眼分清「谁在说话」和「发生了什么」，所以正文分三层：
+ *
+ * - **叙述**：正常颜色，占大多数；
+ * - **「对话」**：比叙述更深，台词从段落里跳出来；
+ * - ***动作***：比叙述更淡 + 斜体，像舞台提示，不跟台词抢注意力。
+ *
+ * 台词刻意**不用强调色**：强调色是给按钮和可点的东西用的，
+ * 正文里出现一片橙字，会让人以为那些字能点。
  */
 @Composable
 fun narrativeText(raw: String): AnnotatedString {
     val marked = InlineMarkup.parse(raw)
-    val quoteColor = MaterialTheme.colorScheme.primary
 
     return buildAnnotatedString {
         append(marked.text)
@@ -35,9 +42,23 @@ fun narrativeText(raw: String): AnnotatedString {
             if (start == end) return@forEach
 
             val style = when (span.style) {
-                MarkupStyle.Bold -> SpanStyle(fontWeight = FontWeight.Bold)
-                MarkupStyle.Italic -> SpanStyle(fontStyle = FontStyle.Italic)
-                MarkupStyle.Quote -> SpanStyle(color = quoteColor)
+                MarkupStyle.Bold -> SpanStyle(
+                    fontWeight = FontWeight.SemiBold,
+                    color = MirageColors.DialogueText,
+                )
+
+                // 动作：淡一档 + 斜体
+                MarkupStyle.Italic -> SpanStyle(
+                    fontStyle = FontStyle.Italic,
+                    color = MirageColors.ActionText,
+                )
+
+                // 台词：只加深，不换色系
+                MarkupStyle.Quote -> SpanStyle(
+                    color = MirageColors.DialogueText,
+                    fontWeight = FontWeight.Medium,
+                )
+
                 MarkupStyle.Code -> SpanStyle(fontFamily = FontFamily.Monospace)
             }
             addStyle(style, start, end)
