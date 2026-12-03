@@ -224,6 +224,9 @@ interface ChatStore {
      */
     suspend fun saveCard(name: String, rawJson: String, now: Long): Long
 
+    /** 新建卡。同名时返回 null，不改原来的卡。 */
+    suspend fun insertNewCard(name: String, rawJson: String, now: Long): Long?
+
     /** 卡库里的全部卡，最近用过的在前。 */
     suspend fun listCards(): List<StoredCard>
 

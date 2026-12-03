@@ -318,6 +318,12 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
             )
         }
 
+    override suspend fun insertNewCard(name: String, rawJson: String, now: Long): Long? =
+        withContext(Dispatchers.IO) {
+            dao.insertNewCard(CardEntity(name = name, rawJson = rawJson, importedAt = now, lastUsedAt = now))
+                .takeIf { it != -1L }
+        }
+
     override suspend fun listCards(): List<StoredCard> = withContext(Dispatchers.IO) {
         dao.listCards().map { it.toStored() }
     }

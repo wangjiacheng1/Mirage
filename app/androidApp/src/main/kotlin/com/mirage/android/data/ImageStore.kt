@@ -56,6 +56,17 @@ class ImageStore(context: Context) {
         return if (file.exists()) file else null
     }
 
+    /** 给复制出的卡单独存一份头像，删其中一张不影响另一张。 */
+    suspend fun copyAvatar(name: String?): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        if (name == null || File(name).name != name || !name.startsWith("$PREFIX_AVATAR-")) return@withContext null
+        val source = resolve(name)?.takeIf { it.isFile } ?: return@withContext null
+        val target = File(root, "$PREFIX_AVATAR-${java.util.UUID.randomUUID()}")
+        runCatching { source.copyTo(target); target.name }.getOrElse {
+            target.delete()
+            null
+        }
+    }
+
     /** 删掉一张不再用的图。删不掉也不报错 —— 它只是占点地方，不影响使用。 */
     fun delete(name: String?) {
         if (name.isNullOrBlank()) return

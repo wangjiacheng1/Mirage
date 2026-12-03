@@ -289,6 +289,9 @@ interface MirageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCard(card: CardEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewCard(card: CardEntity): Long
+
     @Query("SELECT * FROM cards ORDER BY lastUsedAt DESC, importedAt DESC")
     suspend fun listCards(): List<CardEntity>
 

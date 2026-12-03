@@ -22,6 +22,12 @@ import com.mirage.engine.card.CardStateInitializer
 import com.mirage.engine.card.CardTextSanitizer
 import com.mirage.engine.history.MessageTree
 import com.mirage.engine.card.CharacterCard
+import com.mirage.engine.card.CardCreation
+import com.mirage.engine.card.CardInterview
+import com.mirage.engine.card.CardInterviewDraft
+import com.mirage.engine.card.CardInterviewResult
+import com.mirage.android.R
+import kotlinx.coroutines.CancellationException
 import com.mirage.engine.card.CharacterCardParser
 import com.mirage.engine.card.rawJsonText
 import com.mirage.engine.llm.ProviderCatalog
@@ -1903,6 +1909,57 @@ class ChatViewModel(
     // ------------------------------------------------------------------
     // 改角色卡
     // ------------------------------------------------------------------
+
+    /** 用当前模型跑一轮建卡对话，不读写故事消息。 */
+    suspend fun askCardInterview(
+        messages: List<ChatMessage>,
+        draft: CardInterviewDraft,
+        finalize: Boolean,
+    ): CardInterviewResult? {
+        val snapshot = _state.value
+        val profile = snapshot.profile ?: return null
+        if (snapshot.modelId.isBlank()) return null
+        val secret = credentialStore.read(snapshot.providerId)?.takeIf { it.isNotBlank() } ?: return null
+        return CardInterview(chatClient).ask(profile, secret, snapshot.modelId, messages, draft, finalize)
+    }
+
+    /** 只保存新建卡；成功后刷新卡库，不切当前故事。 */
+    suspend fun saveCreatedCard(
+        draft: CharacterCard,
+        edits: Map<CardField, String>,
+        fields: List<EditableStateField>?,
+        order: List<String>?,
+    ): Int? {
+        val card = CardCreation.finish(draft, edits, fields) ?: return R.string.card_create_invalid
+        return try {
+            // 复制卡的本机头像必须另存，不能让两张卡共用一个会被删除的文件。
+            val source = CardExtras.avatarOf(card)
+            val avatar = imageStore.copyAvatar(source)
+            val raw = if (source == null) card.rawJsonText() else CardExtras.withAvatar(card, avatar)
+            val id = try {
+                chatStore.insertNewCard(card.name, raw, currentTimeMillis())
+            } catch (error: CancellationException) {
+                // 写库可能已经完成，不在取消时删头像。
+                throw error
+            } catch (error: Exception) {
+                imageStore.delete(avatar)
+                throw error
+            }
+            if (id == null) {
+                imageStore.delete(avatar)
+                R.string.card_create_duplicate
+            } else {
+                if (order != null) saveHudOrder(id, order)
+                val cards = chatStore.listCards()
+                _state.update { it.copy(cards = cards) }
+                null
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
+            R.string.card_create_save_failed
+        }
+    }
 
     /** 读某张卡排过的顺序。没排过时是空表。 */
     fun readHudOrder(cardId: Long): List<String> = selectionStore.readHudOrder(cardId)

@@ -21,7 +21,11 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -78,6 +82,7 @@ fun CharacterScreen(
     viewModel: ChatViewModel,
     /** 去编辑这张卡。读不出来的卡不会走到这里。 */
     onEditCard: (StoredCard) -> Unit,
+    onCreateCard: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -89,6 +94,7 @@ fun CharacterScreen(
     // 正在确认删除的是哪一张
     var deleting by remember { mutableStateOf<StoredCard?>(null) }
     var readFailed by remember { mutableStateOf(false) }
+    var showAddMenu by remember { mutableStateOf(false) }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -118,15 +124,33 @@ fun CharacterScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MirageColors.TextPrimary,
             )
-            Image(
-                painter = painterResource(R.drawable.icon_small_add_grey),
-                contentDescription = stringResource(R.string.card_import),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .size(28.dp)
-                    .clickable { picker.launch(arrayOf("application/json", "text/*", "*/*")) }
-                    .padding(6.dp),
-            )
+            Box {
+                Image(
+                    painter = painterResource(R.drawable.icon_small_add_grey),
+                    contentDescription = stringResource(R.string.card_create_menu),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(28.dp).clickable { showAddMenu = true }.padding(6.dp),
+                )
+                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.card_import), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(painterResource(R.drawable.icon_copy), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
+                        onClick = {
+                            showAddMenu = false
+                            picker.launch(arrayOf("application/json", "text/*", "*/*"))
+                        },
+                    )
+                    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MirageColors.Divider.copy(alpha = 0.7f))
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.card_create_menu_new), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { Icon(painterResource(R.drawable.icon_pen), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
+                        onClick = {
+                            showAddMenu = false
+                            onCreateCard()
+                        },
+                    )
+                }
+            }
         }
 
         if (state.cards.isEmpty()) {

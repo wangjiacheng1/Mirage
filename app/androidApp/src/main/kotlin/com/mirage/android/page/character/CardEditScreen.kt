@@ -96,6 +96,10 @@ fun CardEditScreen(
      * 不立刻记下来的话,用户直接返回就留下一个没人认领的文件。
      */
     onChangeAvatar: (String?) -> Unit = {},
+    onCreateSave: ((Map<CardField, String>, List<EditableStateField>?, List<String>?) -> Unit)? = null,
+    saving: Boolean = false,
+    saveError: Int? = null,
+    creationUsage: String? = null,
 ) {
     // 卡上原来的内容。拿它和草稿比，才知道哪些是真改过的
     val original = remember(card) {
@@ -105,7 +109,8 @@ fun CardEditScreen(
     var draft by remember(card) { mutableStateOf(original) }
 
     // 状态栏字段。没有状态栏的卡这里是 null，那一组会显示「这张卡没有状态栏」
-    val originalFields = remember(card) { CardStateEditor.read(card) }
+    val creating = onCreateSave != null
+    val originalFields = remember(card, creating) { CardStateEditor.read(card) ?: if (creating) emptyList() else null }
     var fieldDraft by remember(card) {
         val byPath = originalFields.orEmpty().associateBy { it.path }
         val order = HudOrder.arrange(
@@ -120,7 +125,7 @@ fun CardEditScreen(
     // 两份（顺序表 + 字段表）早晚会打架，改了一边另一边不知道
 
     // 当前展开的是哪一组。为 null 表示都收着，和设计稿的收起态一致
-    var opened by remember { mutableStateOf<EditGroup?>(null) }
+    var opened by remember { mutableStateOf<EditGroup?>(if (creating) EditGroup.Basic else null) }
     // 改了还没保存时，返回要先问一句
     var askDiscard by remember { mutableStateOf(false) }
     // 正在给第几项挑图标。为 null 表示没在挑
@@ -149,8 +154,8 @@ fun CardEditScreen(
     }
 
     // 改了东西就拦住返回键，不然一个误触就把刚写的几百字弄没了
-    val leave = { if (dirty) askDiscard = true else onBack() }
-    BackHandler(enabled = dirty) { askDiscard = true }
+    val leave = { if (!saving) { if (dirty) askDiscard = true else onBack() } }
+    BackHandler(enabled = creating || dirty) { leave() }
 
     Column(
         modifier = Modifier
@@ -160,15 +165,17 @@ fun CardEditScreen(
             .imePadding(),
     ) {
         EditTopBar(
-            canSave = dirty,
+            canSave = !saving && (if (creating) !draft[CardField.Name].isNullOrBlank() else dirty),
             onBack = leave,
             onSave = {
                 // 键是空的那些直接扔掉：存进去会变成一项没有名字的内容，
                 // 状态栏上显示成空白，谁也看不出那是什么
-                onSave(
-                    changed,
-                    if (fieldsChanged) fieldDraft.filter { it.path.isNotBlank() } else null,
-                )
+                val fields = fieldDraft.filter { it.path.isNotBlank() }
+                if (onCreateSave != null) {
+                    onCreateSave(changed, fields.takeIf { fieldsChanged }, fields.map { it.path }.takeIf { orderChanged || fieldsChanged })
+                    return@EditTopBar
+                }
+                onSave(changed, fields.takeIf { fieldsChanged })
                 // 顺序单独存。注意这里传的是**去掉了空键之后**的顺序 ——
                 // 还没填名字的新项不该被记住
                 if (orderChanged || fieldsChanged) {
@@ -184,12 +191,19 @@ fun CardEditScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp),
         ) {
+            if (saveError != null) {
+                Text(stringResource(saveError), color = MirageColors.Error, modifier = Modifier.padding(12.dp))
+            }
+            if (creationUsage != null) {
+                Text(creationUsage, color = MirageColors.TextSecondary, modifier = Modifier.padding(12.dp))
+            }
             // 头像卡。名字取草稿里的，改名时这里跟着变，能立刻看出改的是哪张
             AvatarCard(
                 name = draft[CardField.Name].orEmpty(),
                 avatar = avatar,
                 onPick = { avatarPicker.launch("image/*") },
                 onRemove = { onChangeAvatar(null) },
+                editable = !creating,
             )
 
             EditGroup.entries.forEach { group ->
@@ -339,6 +353,7 @@ private fun AvatarCard(
     avatar: String?,
     onPick: () -> Unit,
     onRemove: () -> Unit,
+    editable: Boolean,
 ) {
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -368,7 +383,7 @@ private fun AvatarCard(
             }
 
             // 设过头像才给「去掉」—— 没有头像时摆一个去掉键没有意义
-            if (avatar != null) {
+            if (editable && avatar != null) {
                 Text(
                     text = stringResource(R.string.card_edit_avatar_remove),
                     style = MaterialTheme.typography.bodySmall,
@@ -376,7 +391,7 @@ private fun AvatarCard(
                     modifier = Modifier.clickable(onClick = onRemove).padding(6.dp),
                 )
             }
-            Text(
+            if (editable) Text(
                 text = stringResource(R.string.card_edit_avatar_change),
                 style = MaterialTheme.typography.bodySmall,
                 color = MirageColors.TextSecondary,
@@ -393,7 +408,7 @@ private fun AvatarCard(
  * 而一排一模一样的剪影谁也认不出谁。
  */
 @Composable
-private fun AvatarImage(name: String, fileName: String?, size: Dp) {
+internal fun AvatarImage(name: String, fileName: String?, size: Dp) {
     val context = LocalContext.current
     val bitmap = remember(fileName, context) {
         ImageStore(context).resolve(fileName)?.let { file ->

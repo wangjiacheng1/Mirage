@@ -152,6 +152,11 @@ class InMemoryChatStore : ChatStore {
         return id
     }
 
+    override suspend fun insertNewCard(name: String, rawJson: String, now: Long): Long? {
+        if (cards.values.any { it.name == name }) return null
+        return saveCard(name, rawJson, now)
+    }
+
     override suspend fun listCards(): List<StoredCard> =
         cards.values.sortedWith(compareByDescending<StoredCard> { it.lastUsedAt }.thenByDescending { it.importedAt })
 

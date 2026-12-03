@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mirage.android.page.character.CardEditScreen
 import com.mirage.android.page.character.CharacterScreen
+import com.mirage.android.page.character.CreateCharacterFlow
 import com.mirage.android.page.story.StoryScreen
 import com.mirage.android.page.chat.ChatScreen
 import com.mirage.android.page.chat.ChatSettingsScreen
@@ -102,6 +103,12 @@ fun MainTabs(viewModel: ChatViewModel) {
      * 存着旧对象的话编辑页里显示的还是改之前的内容。
      */
     var editingCardId by remember { mutableStateOf<Long?>(null) }
+    var creatingCard by remember { mutableStateOf(false) }
+
+    if (creatingCard) {
+        CreateCharacterFlow(viewModel, onClose = { creatingCard = false })
+        return
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -156,6 +163,7 @@ fun MainTabs(viewModel: ChatViewModel) {
                         CharacterScreen(
                             viewModel = viewModel,
                             onEditCard = { editingCardId = it.id },
+                            onCreateCard = { creatingCard = true },
                         )
                     }
                 }
