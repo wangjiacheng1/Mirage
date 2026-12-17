@@ -1,5 +1,6 @@
 package com.mirage.android.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,7 +45,7 @@ import com.mirage.engine.card.CharacterCardParser
 
 /** 底部三个页签。 */
 enum class MainTab {
-    /** 聊天：正文、状态栏、输入框。产品绝大部分时间停在这里。 */
+    /** 故事：全部存档。点某一局后进入独立的全屏聊天页。 */
     Story,
 
     /** 角色：角色卡导入、查看、改写。 */
@@ -54,16 +55,13 @@ enum class MainTab {
     Settings,
 }
 
-/** 「故事」页签里现在停在哪一层。 */
-enum class StoryLayer {
-    /** 存档列表。第一次点「故事」看到的就是它。 */
-    Sessions,
-
-    /** 聊天页。在列表里点一局才进来。 */
+/** 全屏聊天流程里现在显示哪一页。 */
+private enum class ChatLayer {
+    /** 聊天：正文、状态栏、输入框。 */
     Chat,
 
-    /** 本局设置。从聊天页右上角进来。 */
-    ChatSettings,
+    /** 本局设置。从聊天页右上角进来，返回时回到聊天。 */
+    Settings,
 }
 
 /**
@@ -88,13 +86,12 @@ fun MainTabs(viewModel: ChatViewModel) {
     var tab by remember { mutableStateOf(MainTab.Story) }
 
     /**
-     * 「故事」这个页签里现在是哪一层。
+     * 全屏聊天流程当前停在哪一页；为 null 时显示底部三个主 Tab。
      *
-     * 从外到里是：存档列表 → 聊天页 → 本局设置。**这个状态跨页签保留** ——
-     * 用户切到「角色」看卡、再切回来，应该还在刚才那局里，而不是被扔回列表。
-     * 只有点了返回才回到列表。
+     * 聊天和本局设置放在主 Tab 容器外面，所以这两页都不会显示底部导航。
+     * 原先选中的主 Tab 保持不变，退出聊天后仍回到进来之前的那一页。
      */
-    var storyLayer by remember { mutableStateOf(StoryLayer.Sessions) }
+    var chatLayer by remember { mutableStateOf<ChatLayer?>(null) }
 
     /**
      * 「角色」页签里正在编辑哪张卡。为 null 表示停在卡片网格那一层。
@@ -105,6 +102,27 @@ fun MainTabs(viewModel: ChatViewModel) {
     var editingCardId by remember { mutableStateOf<Long?>(null) }
     var creatingCard by remember { mutableStateOf(false) }
 
+    val currentChatLayer = chatLayer
+    if (currentChatLayer != null) {
+        // 全屏流程内的系统返回与顶栏返回走同一条层级：设置 → 聊天 → 进入前的页面。
+        BackHandler {
+            chatLayer = if (currentChatLayer == ChatLayer.Settings) ChatLayer.Chat else null
+        }
+        when (currentChatLayer) {
+            ChatLayer.Chat -> ChatScreen(
+                viewModel = viewModel,
+                onBack = { chatLayer = null },
+                onSettings = { chatLayer = ChatLayer.Settings },
+            )
+
+            ChatLayer.Settings -> ChatSettingsScreen(
+                viewModel = viewModel,
+                onBack = { chatLayer = ChatLayer.Chat },
+            )
+        }
+        return
+    }
+
     if (creatingCard) {
         CreateCharacterFlow(viewModel, onClose = { creatingCard = false })
         return
@@ -113,30 +131,16 @@ fun MainTabs(viewModel: ChatViewModel) {
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (tab) {
-                MainTab.Story -> when (storyLayer) {
-                    StoryLayer.Sessions -> StoryScreen(
-                        viewModel = viewModel,
-                        onOpenSession = { sessionId ->
-                            viewModel.openSession(sessionId)
-                            storyLayer = StoryLayer.Chat
-                        },
-                        // 新建：跳去角色库挑一张卡。那才是「选谁陪我玩」的地方，
-                        // 在这里再摆一个选卡列表只会把同一件事做两遍
-                        onNewStory = { tab = MainTab.Character },
-                    )
-
-                    StoryLayer.Chat -> ChatScreen(
-                        viewModel = viewModel,
-                        // 进聊天页只有一条路：在存档列表里点一局。所以返回键总是给
-                        onBack = { storyLayer = StoryLayer.Sessions },
-                        onSettings = { storyLayer = StoryLayer.ChatSettings },
-                    )
-
-                    StoryLayer.ChatSettings -> ChatSettingsScreen(
-                        viewModel = viewModel,
-                        onBack = { storyLayer = StoryLayer.Chat },
-                    )
-                }
+                MainTab.Story -> StoryScreen(
+                    viewModel = viewModel,
+                    onOpenSession = { sessionId ->
+                        viewModel.openSession(sessionId)
+                        chatLayer = ChatLayer.Chat
+                    },
+                    // 新建：跳去角色库挑一张卡。那才是「选谁陪我玩」的地方，
+                    // 在这里再摆一个选卡列表只会把同一件事做两遍
+                    onNewStory = { tab = MainTab.Character },
+                )
 
                 MainTab.Character -> {
                     val editing = editingCardId?.let { id -> state.cards.firstOrNull { it.id == id } }
@@ -164,6 +168,7 @@ fun MainTabs(viewModel: ChatViewModel) {
                             viewModel = viewModel,
                             onEditCard = { editingCardId = it.id },
                             onCreateCard = { creatingCard = true },
+                            onStartChat = { chatLayer = ChatLayer.Chat },
                         )
                     }
                 }

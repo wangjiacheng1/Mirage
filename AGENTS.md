@@ -74,7 +74,7 @@ Kotlin Multiplatform · Compose(Android)· **Ktor Client**(非 OkHttp)· **Koin*
 | UI 批次 2 聊天页 | ✅ 完成:三层文字色阶 / AI 通栏白卡片 + 用户橙色气泡 / 圆角输入框 + 橙色发送键 / 状态 HUD 收起横排前 4 项 |
 | UI 批次 3 设置页 | ✅ 完成:分组 Cell 列表(模型与叙事/记忆/数据/关于),同时只展开一项 |
 | UI 批次 4 角色页 | ✅ 完成:卡库(Room v5,表 `cards`) + 2 列网格 + 点卡开新局 |
-| UI 批次 5 故事页 | ✅ 完成:存档从设置页挪到「故事」,`MainTabs.storyInChat` 管页面层级(跨页签保留),聊天页加返回键 |
+| UI 批次 5 故事页 | ✅ 完成:存档从设置页挪到「故事」；聊天与本局设置独立全屏，不显示底部 Tab，系统返回逐层回退 |
 | 背景与毛玻璃 | ✅ `AmbientBackground` 画五团色晕;`GlassCard` 支持真模糊(**内部重画背景再糊**),开关 `AppSwitches.USE_REAL_BLUR` |
 
 已落地:`shared/engine/{llm,llm.sse,net,credential,chat,state,settlement,card,prompt,history,store}`

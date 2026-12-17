@@ -2244,7 +2244,7 @@ class ChatViewModel(
      * 走的是和导入完全相同的路子（`applyCard`）—— 一枚卡从文件进来还是从库里来，
      * 之后要做的事一模一样，没有第二套逻辑的必要。
      */
-    fun startWithCard(cardId: Long) {
+    fun startWithCard(cardId: Long, onStarted: () -> Unit = {}) {
         viewModelScope.launch {
             val stored = chatStore.loadCard(cardId) ?: return@launch
             when (val parsed = CharacterCardParser.parse(stored.rawJson)) {
@@ -2255,6 +2255,9 @@ class ChatViewModel(
                     // 记一下刚用过，列表会把它排到最前面
                     chatStore.touchCard(cardId, currentTimeMillis())
                     applyCard(parsed.card)
+                    // 存档真正建好后才跳转。读卡或解析失败时留在角色页显示原因，
+                    // 不能把用户送进还停留在上一局的聊天页。
+                    onStarted()
                 }
             }
         }

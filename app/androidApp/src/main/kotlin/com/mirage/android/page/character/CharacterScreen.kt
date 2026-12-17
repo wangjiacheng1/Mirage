@@ -87,6 +87,8 @@ fun CharacterScreen(
     /** 去编辑这张卡。读不出来的卡不会走到这里。 */
     onEditCard: (StoredCard) -> Unit,
     onCreateCard: () -> Unit,
+    /** 新存档创建完成后，进入独立的全屏聊天页。 */
+    onStartChat: () -> Unit,
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -230,7 +232,7 @@ fun CharacterScreen(
                         Text(stringResource(R.string.card_edit_open))
                     }
                     TextButton(onClick = {
-                        viewModel.startWithCard(card.id)
+                        viewModel.startWithCard(card.id, onStarted = onStartChat)
                         starting = null
                     }) {
                         Text(stringResource(R.string.card_start))
