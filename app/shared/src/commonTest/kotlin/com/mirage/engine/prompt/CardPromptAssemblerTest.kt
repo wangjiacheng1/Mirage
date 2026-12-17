@@ -45,7 +45,7 @@ class CardPromptAssemblerTest {
     }
 
     private fun promptText(recentText: String = "", values: Map<String, StateValue> = emptyMap()): String =
-        CardPromptAssembler.buildNarrativePrompt(card, recentText, values)
+        CardPromptAssembler.buildNarrativePrompt(card, recentTexts = listOfNotNull(recentText.takeIf { it.isNotBlank() }), stateValues = values)
             .systemMessages.joinToString("\n") { it.content }
 
     @Test
@@ -86,7 +86,7 @@ class CardPromptAssemblerTest {
 
     @Test
     fun 条目按作者给的次序排列() {
-        val prompt = CardPromptAssembler.buildNarrativePrompt(card, recentText = "某个词")
+        val prompt = CardPromptAssembler.buildNarrativePrompt(card, recentTexts = listOf("某个词"))
 
         // 触发设定的次序是 10，常驻设定是 20，所以触发的那条要排在前面
         assertEquals(listOf("触发设定", "常驻设定"), prompt.usedEntryComments)

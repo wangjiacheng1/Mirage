@@ -230,7 +230,7 @@ fun CardEditScreen(
                                 label = stringResource(labelResOf(field)),
                                 hint = stringResource(hintResOf(field)),
                                 value = draft[field].orEmpty(),
-                                singleLine = field == CardField.Name,
+                                singleLine = field == CardField.Name || field == CardField.Tags || field == CardField.Creator,
                                 onValueChange = { draft = draft + (field to it) },
                             )
                         }
@@ -658,7 +658,10 @@ private fun StateFieldSection(
 
 /** 编辑页上的分组，顺序就是页面上从上到下的顺序。 */
 private enum class EditGroup(val titleRes: Int, val fields: List<CardField>) {
-    Basic(R.string.card_edit_group_basic, listOf(CardField.Name, CardField.Description)),
+    Basic(
+        R.string.card_edit_group_basic,
+        listOf(CardField.Name, CardField.Description, CardField.Tags, CardField.Creator),
+    ),
 
     /** 状态栏字段。不走 [fields]，内容单独渲染。 */
     State(R.string.card_edit_group_state, emptyList()),
@@ -728,6 +731,8 @@ private fun exampleCount(text: String, charName: String): Int =
 private fun labelResOf(field: CardField): Int = when (field) {
     CardField.Name -> R.string.card_label_name
     CardField.Description -> R.string.card_label_description
+    CardField.Tags -> R.string.card_label_tags
+    CardField.Creator -> R.string.card_label_creator
     CardField.Personality -> R.string.card_label_personality
     CardField.Scenario -> R.string.card_label_scenario
     CardField.FirstMessage -> R.string.card_label_first_mes
@@ -740,6 +745,8 @@ private fun labelResOf(field: CardField): Int = when (field) {
 private fun hintResOf(field: CardField): Int = when (field) {
     CardField.Name -> R.string.card_hint_name
     CardField.Description -> R.string.card_hint_description
+    CardField.Tags -> R.string.card_hint_tags
+    CardField.Creator -> R.string.card_hint_creator
     CardField.Personality -> R.string.card_hint_personality
     CardField.Scenario -> R.string.card_hint_scenario
     CardField.FirstMessage -> R.string.card_hint_first_mes

@@ -32,6 +32,7 @@ data class SessionRecord(
      * 那正是「同步角色卡」要处理的状态。
      */
     val cardRevision: Long? = null,
+    val storyResourcesJson: String? = null,
 )
 
 /**
@@ -117,7 +118,7 @@ data class StoredVolume(
 interface ChatStore {
 
     /** 新建一局，返回它的编号。 */
-    suspend fun createSession(title: String, cardJson: String?, createdAt: Long): Long
+    suspend fun createSession(title: String, cardJson: String?, createdAt: Long, storyResourcesJson: String? = null): Long
 
     /** 读最近玩过的那一局。没有任何存档时返回 null。 */
     suspend fun loadLatestSession(): SessionRecord?

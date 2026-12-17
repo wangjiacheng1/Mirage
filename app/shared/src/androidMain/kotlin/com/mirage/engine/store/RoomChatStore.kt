@@ -29,6 +29,7 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
         title: String,
         cardJson: String?,
         createdAt: Long,
+        storyResourcesJson: String?,
     ): Long = withContext(Dispatchers.IO) {
         dao.insertSession(
             SessionEntity(
@@ -37,6 +38,7 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 headMessageId = null,
                 createdAt = createdAt,
                 updatedAt = createdAt,
+                storyResourcesJson = storyResourcesJson,
             ),
         )
     }
@@ -55,6 +57,7 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 updatedAt = entity.updatedAt,
                 cardId = entity.cardId,
                 cardRevision = entity.cardRevision,
+                storyResourcesJson = entity.storyResourcesJson,
             )
         }
     }
@@ -80,6 +83,7 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
                 updatedAt = entity.updatedAt,
                 cardId = entity.cardId,
                 cardRevision = entity.cardRevision,
+                storyResourcesJson = entity.storyResourcesJson,
             )
         }
     }

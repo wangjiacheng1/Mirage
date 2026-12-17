@@ -26,8 +26,9 @@ data class BackupDocument(
          * 第 2 版加了结算回执和剧情摘要。**旧文件照样能读** ——
          * 新增的两段都有默认空值，第 1 版的文件解析出来就是「没有回执、没有摘要」，
          * 这正是它当时的真实情况。
+         * 第 3 版给使用公共资源的故事保存开局快照。
          */
-        const val CURRENT_FORMAT_VERSION: Int = 2
+        const val CURRENT_FORMAT_VERSION: Int = 3
     }
 }
 
@@ -59,6 +60,7 @@ data class BackupSession(
      * 之前压缩省下的上下文和花掉的钱一起作废。
      */
     val volumes: List<BackupVolume> = emptyList(),
+    val storyResourcesJson: String? = null,
 )
 
 /** 备份里的一条消息。 */

@@ -104,6 +104,8 @@ enum class CardSpec {
 data class WorldBook(
     val name: String = "",
     val entries: List<WorldBookEntry> = emptyList(),
+    /** 没设扫描深度时为空，保持之前固定回忆几条的行为。 */
+    val scanDepth: Int? = null,
 )
 
 /**
@@ -128,6 +130,8 @@ data class WorldBookEntry(
     val constant: Boolean = false,
     val enabled: Boolean = true,
     val selective: Boolean = false,
+    val selectiveLogic: Int = 0,
+    val scanDepth: Int? = null,
     val insertionOrder: Int = 0,
     val positionRaw: String = "",
     val position: WorldBookPosition = WorldBookPosition.Unknown,

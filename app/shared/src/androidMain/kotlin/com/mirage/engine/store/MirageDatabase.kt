@@ -34,6 +34,7 @@ data class SessionEntity(
     val cardId: Long? = null,
     /** 这一局的卡对应卡库的第几版。和卡库当前版本不一致就说明「卡改过没同步」。 */
     val cardRevision: Long? = null,
+    val storyResourcesJson: String? = null,
 )
 
 /**
@@ -339,7 +340,7 @@ interface MirageDao {
         StoryVolumeEntity::class,
         CardEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class MirageDatabase : RoomDatabase() {
@@ -512,6 +513,13 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
     }
 }
 
+/** 给故事存下开局时用到的公共世界书和预设。 */
+private val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(connection: SQLiteConnection) {
+        connection.execSQL("ALTER TABLE `sessions` ADD COLUMN `storyResourcesJson` TEXT")
+    }
+}
+
 /**
  * 打开（或第一次创建）本地数据库。
  *
@@ -520,5 +528,5 @@ private val MIGRATION_5_6 = object : Migration(5, 6) {
  */
 fun createMirageDatabase(context: Context): MirageDatabase = Room
     .databaseBuilder(context, MirageDatabase::class.java, "mirage.db")
-    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
     .build()

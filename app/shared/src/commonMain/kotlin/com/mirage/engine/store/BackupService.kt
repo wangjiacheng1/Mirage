@@ -68,6 +68,7 @@ object BackupService {
             BackupSession(
                 title = record.title,
                 cardJson = record.cardJson,
+                storyResourcesJson = record.storyResourcesJson,
                 updatedAt = record.updatedAt,
                 headMessageId = record.headMessageId,
                 messages = store.messagesOf(summary.id).map { message ->
@@ -120,7 +121,9 @@ object BackupService {
                 },
             )
         }
-        return BackupDocument(exportedAt = exportedAt, sessions = sessions)
+        // 没用公共资源的备份仍可在只支持第 2 版的设备上打开。
+        val version = if (sessions.any { it.storyResourcesJson != null }) BackupDocument.CURRENT_FORMAT_VERSION else 2
+        return BackupDocument(formatVersion = version, exportedAt = exportedAt, sessions = sessions)
     }
 
     /** 备份转成要写进文件的文本。 */
@@ -163,6 +166,7 @@ object BackupService {
             val sessionId = store.createSession(
                 title = session.title,
                 cardJson = session.cardJson,
+                storyResourcesJson = session.storyResourcesJson,
                 createdAt = session.updatedAt,
             )
 

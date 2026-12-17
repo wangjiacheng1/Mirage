@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -50,6 +53,7 @@ import com.mirage.android.ui.theme.MirageColors
 import com.mirage.engine.card.CardParseFailure
 import com.mirage.engine.card.CardParseResult
 import com.mirage.engine.card.CharacterCardParser
+import com.mirage.engine.prompt.StoryResourceBinding
 import com.mirage.engine.store.StoredCard
 
 /**
@@ -95,6 +99,8 @@ fun CharacterScreen(
     var deleting by remember { mutableStateOf<StoredCard?>(null) }
     var readFailed by remember { mutableStateOf(false) }
     var showAddMenu by remember { mutableStateOf(false) }
+    var showResources by remember { mutableStateOf(false) }
+    var bindingCard by remember { mutableStateOf<StoredCard?>(null) }
 
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -124,31 +130,36 @@ fun CharacterScreen(
                 style = MaterialTheme.typography.titleLarge,
                 color = MirageColors.TextPrimary,
             )
-            Box {
-                Image(
-                    painter = painterResource(R.drawable.icon_small_add_grey),
-                    contentDescription = stringResource(R.string.card_create_menu),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(28.dp).clickable { showAddMenu = true }.padding(6.dp),
-                )
-                DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.card_import), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(painterResource(R.drawable.icon_copy), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
-                        onClick = {
-                            showAddMenu = false
-                            picker.launch(arrayOf("application/json", "text/*", "*/*"))
-                        },
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { showResources = true }) {
+                    Text(stringResource(R.string.story_resource_library))
+                }
+                Box {
+                    Image(
+                        painter = painterResource(R.drawable.icon_small_add_grey),
+                        contentDescription = stringResource(R.string.card_create_menu),
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(28.dp).clickable { showAddMenu = true }.padding(6.dp),
                     )
-                    HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MirageColors.Divider.copy(alpha = 0.7f))
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.card_create_menu_new), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
-                        leadingIcon = { Icon(painterResource(R.drawable.icon_pen), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
-                        onClick = {
-                            showAddMenu = false
-                            onCreateCard()
-                        },
-                    )
+                    DropdownMenu(expanded = showAddMenu, onDismissRequest = { showAddMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.card_import), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = { Icon(painterResource(R.drawable.icon_copy), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
+                            onClick = {
+                                showAddMenu = false
+                                picker.launch(arrayOf("application/json", "text/*", "*/*"))
+                            },
+                        )
+                        HorizontalDivider(Modifier.padding(horizontal = 14.dp), color = MirageColors.Divider.copy(alpha = 0.7f))
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.card_create_menu_new), color = MirageColors.TextPrimary, style = MaterialTheme.typography.bodyMedium) },
+                            leadingIcon = { Icon(painterResource(R.drawable.icon_pen), null, Modifier.size(38.dp), tint = MirageColors.TextSecondary) },
+                            onClick = {
+                                showAddMenu = false
+                                onCreateCard()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -180,10 +191,36 @@ fun CharacterScreen(
 
     // 开新局是破坏性的（当前这一局会被换掉），所以要确认一次
     starting?.let { card ->
+        val preview = remember(card.rawJson) {
+            (CharacterCardParser.parse(card.rawJson) as? CardParseResult.Success)?.card
+        }
         AlertDialog(
             onDismissRequest = { starting = null },
             title = { Text(card.name) },
-            text = { Text(stringResource(R.string.card_start_confirm)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    preview?.creator?.takeIf { it.isNotBlank() }?.let { creator ->
+                        Text(stringResource(R.string.card_preview_creator, creator))
+                    }
+                    preview?.creatorNotes?.takeIf { it.isNotBlank() }?.let { notes ->
+                        Text(
+                            text = stringResource(R.string.card_preview_play_notes),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = notes,
+                            modifier = Modifier.heightIn(max = 120.dp).verticalScroll(rememberScrollState()),
+                        )
+                    }
+                    Text(stringResource(R.string.card_start_confirm))
+                    val resources = state.storyResources.snapshotFor(card.id)
+                    val preset = resources.preset?.name ?: stringResource(R.string.story_resource_inherit)
+                    Text(stringResource(R.string.story_resource_selected, resources.books.size, preset))
+                    TextButton(onClick = { bindingCard = card; starting = null }) {
+                        Text(stringResource(R.string.story_resource_binding))
+                    }
+                }
+            },
             confirmButton = {
                 Row {
                     TextButton(onClick = {
@@ -204,6 +241,22 @@ fun CharacterScreen(
                 TextButton(onClick = { deleting = card; starting = null }) {
                     Text(stringResource(R.string.card_delete), color = MirageColors.Error)
                 }
+            },
+        )
+    }
+
+    if (showResources) {
+        StoryResourceLibraryDialog(state.storyResources, viewModel, onClose = { showResources = false })
+    }
+    bindingCard?.let { card ->
+        StoryResourceBindingDialog(
+            library = state.storyResources,
+            binding = state.storyResources.bindings[card.id] ?: StoryResourceBinding(),
+            onClose = { bindingCard = null; starting = card },
+            onSave = { binding ->
+                viewModel.bindStoryResources(card.id, binding)
+                bindingCard = null
+                starting = card
             },
         )
     }

@@ -1,14 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  界面文案统一放在这里。
-  代码中不得出现面向使用者的字面量 —— 那样会让同一句话被钉死在所有界面上，
-  既改不了措辞，也没法换语言，更没法在不同位置用不同的详略程度。
-
-  引擎层只产出错误分类和结构化参数，具体说什么由这里决定。
--->
 <resources>
     <string name="app_name">Mirage</string>
-
     <!-- 配置区 -->
     <string name="config_title">模型配置</string>
     <string name="config_provider">服务来源</string>
@@ -23,7 +15,6 @@
     <string name="config_save">保存密钥</string>
     <string name="config_clear">清除密钥</string>
     <string name="config_unverified_notice">此来源的地址与参数我们尚未实测验证，首次使用请留意是否能正常返回。</string>
-
     <!-- 对话区 -->
     <string name="chat_empty">填好上方配置后即可开始对话。</string>
     <string name="chat_input_hint">说点什么...</string>
@@ -33,18 +24,15 @@
     <string name="chat_speaker_user">你</string>
     <string name="chat_speaker_assistant">对方</string>
     <string name="chat_reasoning_label">思考过程</string>
-
     <!-- 进行阶段。刻意区分三种等待，避免把正常的长等待误判成卡死后重试 —— 重试会重复计费 -->
     <string name="phase_connecting">正在连接…</string>
     <string name="phase_preparing">已送达，对方正在准备…</string>
     <string name="phase_generating">正在生成…</string>
     <string name="phase_thinking">正在思考…（这部分同样会计费）</string>
     <string name="phase_cancelled">已停止显示</string>
-
     <!-- 上下文长度 -->
     <string name="context_trimmed">为放进上下文，已省略较早的 %1$d 条对话</string>
     <string name="context_estimate">本次输入约 %1$d（估算）</string>
-
     <!-- 用量 -->
     <string name="usage_tokens">本次用量 %1$d</string>
     <string name="usage_tokens_with_reasoning">本次用量 %1$d，其中思考 %2$d</string>
@@ -52,11 +40,9 @@
     <string name="usage_unavailable">服务方未返回用量</string>
     <string name="usage_served_by">实际承接：%1$s</string>
     <string name="usage_turn_total">本轮合计 %1$d（正文 %2$d + 结算 %3$d）</string>
-
     <!-- 停止原因 -->
     <string name="finish_length">回复因长度上限被截断。可尝试关闭思考或缩短上下文。</string>
     <string name="finish_content_filter">内容被服务方的策略拦下。</string>
-
     <!-- 失败。按「使用者能采取什么行动」分类，而不是按协议错误码 -->
     <string name="error_unauthorized">密钥无效或未被接受，请检查配置。</string>
     <string name="error_forbidden">该密钥没有访问此资源的权限。</string>
@@ -73,13 +59,7 @@
     <string name="error_detail">服务方返回：%1$s</string>
     <string name="error_need_credential">请先填写并保存访问密钥。</string>
     <string name="error_need_model">请先填写模型名称。</string>
-
-    <!-- ===================================================================
-         结算回执
-         「没有变化」和「结算失败」必须用完全不同的措辞，并且只有后者给重算入口：
-         合成一句含糊的「没更新」，使用者就无法判断要不要重来 ——
-         该重来时不重来会让数值一直少一截，不该重来时重来是白花一次钱。
-         =================================================================== -->
+    <!-- 结算回执-->
     <string name="settlement_status_pending">准备结算…</string>
     <string name="settlement_status_waiting">排队等待结算（前面还有 %1$d 轮）</string>
     <string name="settlement_status_running">正在结算数值…</string>
@@ -99,7 +79,6 @@
     <string name="settlement_retry_error">重新结算</string>
     <string name="settlement_retry_stale">按当前剧情重算</string>
     <string name="settlement_retry_interrupted">继续结算</string>
-
     <!-- 被拦下或被修正的提议。引擎只给分类和参数，句子在这里拼 -->
     <string name="guard_unknown_path">「%1$s」不在本局的数值清单里，已忽略</string>
     <string name="guard_type_mismatch">「%1$s」需要%2$s，给的值类型不符，已忽略</string>
@@ -115,7 +94,6 @@
     <string name="guard_direction_plain">「%1$s」的变化方向不被允许，已忽略</string>
     <string name="guard_direction_increase">增加</string>
     <string name="guard_direction_decrease">减少</string>
-
     <!-- 值与类型的说法 -->
     <string name="value_true">是</string>
     <string name="value_false">否</string>
@@ -129,7 +107,6 @@
     <string name="type_bool">是或否</string>
     <string name="type_array">列表</string>
     <string name="type_any">任意值</string>
-
     <!-- 数值面板 -->
     <string name="state_panel_title">状态栏（%1$d 项）</string>
     <string name="state_panel_show">展开数值</string>
@@ -137,7 +114,6 @@
     <string name="state_panel_hide">收起数值</string>
     <string name="state_panel_entry">%1$s　%2$s</string>
     <string name="state_panel_gauge_entry">%1$s　%2$s / %3$s</string>
-
     <!-- 消息操作 -->
     <string name="message_regenerate">重新生成</string>
     <string name="message_edit">编辑</string>
@@ -151,10 +127,8 @@
     <string name="message_edit_regenerate_hint">改了自己说的话之后，原来那条回复是按旧内容生成的。重新生成会新开一个版本，旧的那条仍可切回。</string>
     <string name="message_delete_title">删除这条</string>
     <string name="message_delete_body">这条以及后面接着的内容会一起删除，无法恢复。</string>
-
     <!-- 角色卡查看与编辑 -->
     <string name="card_field_chars">%1$d 字</string>
-
     <!-- 各字段是什么、该写什么 -->
     <string name="card_hint_name">角色名。会替换设定里的 {{char}}。</string>
     <string name="card_hint_description">角色的主要设定：身份、外貌、背景。模型最主要的依据就是这一段。</string>
@@ -165,7 +139,6 @@
     <string name="card_hint_system_prompt">卡作者写的全局要求，排在所有设定最前面。</string>
     <string name="card_hint_post_history">放在对话最后的要求，离模型最近，适合写「每轮该怎么写」。</string>
     <string name="card_hint_creator_notes">作者给人看的备注，不会发给模型。</string>
-
     <!-- 备份 -->
     <string name="backup_title">备份</string>
     <string name="backup_export">导出</string>
@@ -177,7 +150,6 @@
     <string name="backup_error_malformed">这个文件不是有效的备份文件。</string>
     <string name="backup_error_version">这份备份来自更新版本的应用，当前版本读不了。</string>
     <string name="backup_error_unreadable">读写文件失败，请换一个位置再试。</string>
-
     <string name="context_usage_title">上下文占用</string>
     <string name="context_usage_total">%1$d / %2$d（%3$d%%）</string>
     <string name="context_usage_estimated">数字为本地估算，与服务方计费口径会有出入。</string>
@@ -185,7 +157,6 @@
     <string name="context_part_examples">示范</string>
     <string name="context_part_history">历史</string>
     <string name="context_part_tail">本轮</string>
-
     <string name="settings_group_model">模型与叙事</string>
     <string name="settings_group_memory">记忆</string>
     <string name="settings_group_data">数据</string>
@@ -203,7 +174,6 @@
     <string name="settings_about">版本</string>
     <string name="settings_local_only">本地使用</string>
     <string name="settings_local_only_note">所有数据只保存在这台设备上，不会上传</string>
-
     <string name="character_library_title">角色库</string>
     <string name="character_empty">还没有角色卡</string>
     <string name="character_empty_hint">点右上角导入一张，就能开始了</string>
@@ -213,7 +183,6 @@
     <string name="card_start_confirm">会用这张卡开一局新的。当前这一局会留在存档里，随时可以切回去。</string>
     <string name="card_delete">删除</string>
     <string name="card_delete_confirm">只从角色库里移除这张卡。已经用它开出来的存档不受影响，仍然可以继续玩。</string>
-
     <string name="story_title">我的故事</string>
     <string name="story_new">新建故事</string>
     <string name="story_search_hint">搜索故事或角色</string>
@@ -227,8 +196,7 @@
     <string name="story_empty_hint">去角色库挑一张卡，就能开一局</string>
     <string name="chat_back">返回</string>
     <string name="chat_jump_to_bottom">回到最新</string>
-
-    <!-- 聊天设置页：只管当前这一局 -->
+    <!-- 聊天设置页 -->
     <string name="chat_settings">本局设置</string>
     <string name="chat_settings_title">本局设置</string>
     <string name="chat_settings_group_card">角色卡</string>
@@ -242,12 +210,10 @@
     <string name="chat_settings_sync_note">同步只换设定，已经走到的数值会原样保留；卡里新加的状态项会按它的初始值出现在状态栏。正在生成时不能同步，等这一轮结束再来。</string>
     <string name="chat_settings_worldbook">世界观设定</string>
     <string name="chat_settings_worldbook_soon">暂不支持单独同步，跟着角色卡一起更新</string>
-
     <string name="tab_story">故事</string>
     <string name="tab_character">角色</string>
     <string name="tab_settings">我的</string>
     <string name="settings_section_channel">模型通道</string>
-
     <string name="preset_title">通用叙事要求</string>
     <string name="preset_state_default">当前为出厂默认</string>
     <string name="preset_state_custom">当前为你改过的版本</string>
@@ -257,7 +223,6 @@
     <string name="preset_reset">恢复默认</string>
     <string name="preset_edit_title">改写通用叙事要求</string>
     <string name="preset_edit_hint">这段话写在角色卡设定之前，管的是「怎么写」：篇幅、由谁扮演、玩家那句话该怎么理解。和卡冲突时以卡为准。改完下一轮生效，不影响已经聊过的内容。</string>
-
     <string name="compaction_title">压缩历史</string>
     <string name="compaction_action">压缩</string>
     <string name="compaction_running">压缩中…</string>
@@ -268,7 +233,6 @@
     <string name="compaction_merged">摘要攒得太多了，已把 %1$d 卷合并成一卷前情总览。</string>
     <string name="compaction_nothing">现在没有可压缩的内容。最近若干轮会保留原文，需要再多聊一些才会有可压的部分。</string>
     <string name="compaction_failed">这次压缩没有成功，原文一个字都没有改动，可以稍后再试。</string>
-
     <!-- 存档 -->
     <string name="session_title">存档（%1$d 局）</string>
     <string name="session_show">展开存档</string>
@@ -279,10 +243,8 @@
     <string name="session_delete_title">删除存档</string>
     <string name="session_delete_body">「%1$s」连同它的对话和数值记录会被永久删除，无法恢复。</string>
     <string name="session_delete_confirm">永久删除</string>
-
     <!-- 角色卡导入 -->
     <string name="card_import">导入角色卡</string>
-
     <!-- 角色卡编辑页 -->
     <string name="card_edit_title">编辑角色</string>
     <string name="card_edit_open">编辑这张卡</string>
@@ -334,13 +296,11 @@
     <string name="card_edit_state_icon_none">不放图标</string>
     <string name="card_edit_state_affects">改字段只影响新开的故事。已经在玩的那一局要去「本局设置」点同步，同步后已经走到的数值会保留。</string>
     <string name="card_edit_state_dup">这个键和上面某一项重名了，保存时会盖掉它</string>
-
     <!-- 状态字段的四种形态。「数字」和「进度」的区别只是画成什么样 -->
     <string name="card_edit_display_number">数字</string>
     <string name="card_edit_display_gauge">进度</string>
     <string name="card_edit_display_text">文本</string>
     <string name="card_edit_display_toggle">开关</string>
-
     <!-- 图标选择 -->
     <string name="icon_picker_title">选择图标</string>
     <string name="icon_picker_subtitle">「%1$s」显示在聊天页顶部状态栏的图标</string>
@@ -354,17 +314,22 @@
     <string name="card_edit_discard_confirm">放弃</string>
     <string name="card_edit_discard_cancel">继续改</string>
     <string name="card_edit_empty_hint">还没写</string>
-
     <!-- 卡上各字段在界面上的叫法 -->
     <string name="card_label_name">姓名</string>
     <string name="card_label_description">简介</string>
+    <string name="card_label_tags">标签</string>
+    <string name="card_label_creator">作者</string>
+    <string name="card_hint_tags">选填，用逗号分隔，例如幻想，冒险。</string>
+    <string name="card_hint_creator">选填，填写你希望显示给玩家的署名。</string>
+    <string name="card_preview_creator">作者：%1$s</string>
+    <string name="card_preview_play_notes">玩法说明</string>
     <string name="card_label_personality">性格</string>
     <string name="card_label_scenario">处境</string>
     <string name="card_label_first_mes">开场白</string>
     <string name="card_label_mes_example">对话示例</string>
     <string name="card_label_system_prompt">全局要求</string>
     <string name="card_label_post_history">队尾要求</string>
-    <string name="card_label_creator_notes">作者备注</string>
+    <string name="card_label_creator_notes">作者备注 / 玩法说明</string>
     <string name="card_import_hint">选择一个角色卡 JSON 文件</string>
     <string name="card_current">当前角色卡：%1$s</string>
     <string name="card_none">尚未导入角色卡，正在用内置占位数值</string>
@@ -387,12 +352,12 @@
     <string name="card_create_title">创建角色</string>
     <string name="card_create_question">你想怎么开始？</string>
     <string name="card_create_explainer">先选一种创建方式，之后随时可以继续编辑姓名、状态和设定。</string>
-    <string name="card_create_manual">手动输入创建</string>
+    <string name="card_create_manual">手动创建</string>
     <string name="card_create_manual_detail">从空白角色卡开始，逐项填写姓名、简介、状态与设定。</string>
-    <string name="card_create_ai">AI 辅助创建</string>
+    <string name="card_create_ai">AI 召唤</string>
     <string name="card_create_ai_detail">说一个想法，和 AI 一起完善角色、世界设定和开场白。</string>
     <string name="card_create_recommended">推荐</string>
-    <string name="card_create_copy">从已有角色卡复制</string>
+    <string name="card_create_copy">从已有角色复制</string>
     <string name="card_create_copy_detail">以现有角色为底稿，复制后只修改不同的部分。</string>
     <string name="card_create_copy_empty">角色库还没有可复制的卡。</string>
     <string name="card_create_copy_name">（副本）</string>
@@ -442,4 +407,34 @@
     <string name="card_ai_discard">放弃本次建卡？</string>
     <string name="card_ai_discard_detail">本次对话和未保存的草稿不会入库，已经产生的费用不会退回。</string>
     <string name="card_ai_leave">退出建卡</string>
+    <string name="story_resource_library">公共资源</string>
+    <string name="story_resource_library_hint">世界书和正文预设可以复用。修改资源只影响以后开局。</string>
+    <string name="story_resource_new_book">新建世界书</string>
+    <string name="story_resource_new_preset">新建正文预设</string>
+    <string name="story_resource_binding">配置公共资源</string>
+    <string name="story_resource_binding_hint">为这张卡选择世界书和默认预设。已有故事不变，卡自带的世界书也会保留。</string>
+    <string name="story_resource_empty">还没有资源，请先到角色页的「公共资源」新建。</string>
+    <string name="story_resource_books">公共世界书</string>
+    <string name="story_resource_preset">正文预设</string>
+    <string name="story_resource_inherit">跟随通用叙事要求</string>
+    <string name="story_resource_selected">公共世界书：%1$d 本 · 预设：%2$s</string>
+    <string name="story_resource_save">保存</string>
+    <string name="story_resource_name">名称</string>
+    <string name="story_resource_add_entry">添加条目</string>
+    <string name="story_resource_entry">世界书条目</string>
+    <string name="story_resource_content">正文内容</string>
+    <string name="story_resource_trailing_content">后段指令（可选，放在本轮玩家输入后）</string>
+    <string name="story_resource_keys">触发词（用逗号分隔）</string>
+    <string name="story_resource_secondary_keys">次触发词（可选，用逗号分隔）</string>
+    <string name="story_resource_selective_condition">次触发词的命中规则：%s</string>
+    <string name="story_resource_choose">选择</string>
+    <string name="story_resource_scan_depth">扫描句数（选填；空是按默认 4 条，0 是不扫描）</string>
+    <string name="story_resource_logic_any">至少一个命中</string>
+    <string name="story_resource_logic_not_all">不是全命中即可</string>
+    <string name="story_resource_logic_none">全不命中</string>
+    <string name="story_resource_logic_all">全部命中</string>
+    <string name="story_resource_constant">常驻（不需要触发词）</string>
+    <string name="story_resource_enabled">启用</string>
+    <string name="story_resource_delete">删除</string>
+    <string name="story_resource_delete_hint">删除后会从资源库或本书移除，已开局的故事不受影响。</string>
 </resources>

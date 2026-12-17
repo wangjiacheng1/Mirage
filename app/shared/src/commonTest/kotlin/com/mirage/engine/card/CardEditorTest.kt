@@ -119,6 +119,52 @@ class CardEditorTest {
     }
 
     @Test
+    fun 标签和作者改在卡原来的数据层() {
+        val card = parse("""{"spec":"chara_card_v3","data":{"name":"某角色",
+            "tags":["旧标签"],"creator":"旧作者","creator_notes":"怎么玩",
+            "extensions":{"external":{"keep":true}}}}""")
+        val edited = CardEditor.applyEdits(card.raw, mapOf(
+            CardField.Tags to " 幻想，冒险, 幻想，， ",
+            CardField.Creator to " 新作者 ",
+        ))
+        val reread = parse(CardEditor.encode(edited))
+
+        assertEquals(listOf("幻想", "冒险"), reread.tags)
+        assertEquals("幻想，冒险", CardEditor.read(reread, CardField.Tags))
+        assertEquals("新作者", CardEditor.read(reread, CardField.Creator))
+        assertEquals("怎么玩", reread.creatorNotes)
+        assertEquals(parse("""{"name":"某角色","extensions":{"external":{"keep":true}}}""").raw["extensions"],
+            edited.cardBody()["extensions"])
+        assertTrue(edited.cardBody()["tags"] is kotlinx.serialization.json.JsonArray)
+    }
+
+    @Test
+    fun 标签和作者可以清空但只改其他字段不会重写标签() {
+        val card = parse("""{"name":"某角色","tags":"原标签,另一个","creator":"原作者"}""")
+        val renamed = CardEditor.applyEdits(card.raw, mapOf(CardField.Name to "新名字"))
+        assertEquals(card.raw["tags"], renamed["tags"])
+        assertEquals(card.raw["creator"], renamed["creator"])
+
+        val cleared = CardEditor.applyEdits(card.raw, mapOf(CardField.Tags to "， ", CardField.Creator to " "))
+        assertEquals(kotlinx.serialization.json.JsonArray(emptyList()), cleared["tags"])
+        assertEquals("", parse(CardEditor.encode(cleared)).creator)
+    }
+
+    @Test
+    fun 复制卡可以另改作者和标签() {
+        val original = parse("""{"name":"原卡","tags":["原标签"],"creator":"原作者"}""")
+        val copied = assertNotNull(CardCreation.finish(
+            CardCreation.copyDraft(original, "副本"),
+            mapOf(CardField.Tags to "副本标签", CardField.Creator to "副本作者"),
+            fields = null,
+        ))
+        assertEquals(listOf("副本标签"), copied.tags)
+        assertEquals("副本作者", copied.creator)
+        assertEquals(listOf("原标签"), parse(original.rawJsonText()).tags)
+        assertEquals("原作者", parse(original.rawJsonText()).creator)
+    }
+
+    @Test
     fun 读出来的内容和卡上的一致() {
         val card = parse("""{"name": "某角色", "personality": "某种性格"}""")
 

@@ -17,6 +17,7 @@ class InMemoryChatStore : ChatStore {
         var cardJson: String?,
         var cardId: Long? = null,
         var cardRevision: Long? = null,
+        var storyResourcesJson: String? = null,
         var headMessageId: Long?,
         var updatedAt: Long,
         val messages: MutableList<StoredMessage> = mutableListOf(),
@@ -34,9 +35,9 @@ class InMemoryChatStore : ChatStore {
     private val cards = linkedMapOf<Long, StoredCard>()
     private var nextCardId = 1L
 
-    override suspend fun createSession(title: String, cardJson: String?, createdAt: Long): Long {
+    override suspend fun createSession(title: String, cardJson: String?, createdAt: Long, storyResourcesJson: String?): Long {
         val id = nextSessionId++
-        sessions[id] = Row(title = title, cardJson = cardJson, headMessageId = null, updatedAt = createdAt)
+        sessions[id] = Row(title = title, cardJson = cardJson, headMessageId = null, updatedAt = createdAt, storyResourcesJson = storyResourcesJson)
         return id
     }
 
@@ -208,5 +209,6 @@ class InMemoryChatStore : ChatStore {
         updatedAt = row.updatedAt,
         cardId = row.cardId,
         cardRevision = row.cardRevision,
+        storyResourcesJson = row.storyResourcesJson,
     )
 }

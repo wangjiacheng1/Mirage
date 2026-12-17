@@ -1,14 +1,17 @@
 package com.mirage.engine.card
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 
-/** 卡上可以直接改的那些字段。 */
+/** 角色卡编辑页可以直接改的字段。 */
 enum class CardField(val jsonKey: String) {
     Name("name"),
     Description("description"),
+    Tags("tags"),
+    Creator("creator"),
     Personality("personality"),
     Scenario("scenario"),
     FirstMessage("first_mes"),
@@ -54,7 +57,15 @@ object CardEditor {
             // 先把原来的全部放进去，再覆盖改动的那几个。
             // 顺序不能反 —— 反了就变成「用旧值盖掉新值」
             body.forEach { (key, value) -> put(key, value) }
-            edits.forEach { (field, text) -> put(field.jsonKey, JsonPrimitive(text)) }
+            edits.forEach { (field, text) ->
+                val value = when (field) {
+                    CardField.Tags -> JsonArray(text.split(',', '，').map(String::trim)
+                        .filter(String::isNotEmpty).distinct().map(::JsonPrimitive))
+                    CardField.Creator -> JsonPrimitive(text.trim())
+                    else -> JsonPrimitive(text)
+                }
+                put(field.jsonKey, value)
+            }
         }
 
         if (!hasDataWrapper) return newBody
@@ -83,6 +94,8 @@ object CardEditor {
     fun read(card: CharacterCard, field: CardField): String = when (field) {
         CardField.Name -> card.name
         CardField.Description -> card.description
+        CardField.Tags -> card.tags.joinToString("，")
+        CardField.Creator -> card.creator
         CardField.Personality -> card.personality
         CardField.Scenario -> card.scenario
         CardField.FirstMessage -> card.firstMessage

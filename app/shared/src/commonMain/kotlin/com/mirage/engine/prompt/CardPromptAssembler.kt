@@ -125,13 +125,13 @@ object CardPromptAssembler {
     /**
      * 拼出正文那次调用要用的系统消息。
      *
-     * @param recentText 最近几条聊天的文字，用来判断带触发词的设定有没有被提到。
+     * @param recentTexts 逐条聊天文字，按书里的扫描深度取最后几条。
      *   只看最近几条而不是全部历史：早就过去的话题不该一直把设定顶在上下文里。
      * @param stateValues 当前状态栏的数值。空表示这张卡没有状态玩法。
      */
     fun buildNarrativePrompt(
         card: CharacterCard,
-        recentText: String = "",
+        recentTexts: List<String> = emptyList(),
         stateValues: Map<String, StateValue> = emptyMap(),
         userName: String = DEFAULT_USER_NAME,
         /**
@@ -148,11 +148,12 @@ object CardPromptAssembler {
          * 最后才是「现在的数值是多少」，这个顺序和人读故事的顺序一致。
          */
         storySummary: String? = null,
+        storyResources: StoryResourceSnapshot = StoryResourceSnapshot(),
     ): NarrativePrompt {
         val sections = mutableListOf<String>()
         val used = mutableListOf<String>()
 
-        globalPreset?.trim()?.takeIf { it.isNotEmpty() }?.let { sections += it }
+        (storyResources.preset?.text ?: globalPreset)?.trim()?.takeIf { it.isNotEmpty() }?.let { sections += it }
         card.systemPrompt.trim().takeIf { it.isNotEmpty() }?.let { sections += it }
 
         // 角色本身的设定。拼成带小标题的几段，而不是糊成一大段 ——
@@ -175,10 +176,13 @@ object CardPromptAssembler {
         // 常驻的全带；带触发词的看最近聊天里提到没有。
         // 排序用作者给的次序，让他能控制几条设定之间的先后关系
         val selected = narrativeEntries
-            .filter { it.constant || matches(it, recentText) }
+            .let { recallWorldEntries(it, recentTexts, card.worldBook?.scanDepth) }
             .sortedBy { it.insertionOrder }
 
-        selected.forEach { entry ->
+        val sharedEntries = storyResources.books.flatMap { book ->
+            recallWorldEntries(book.entries.map { it.toPromptEntry() }, recentTexts, book.scanDepth)
+        }
+        (selected + sharedEntries).forEach { entry ->
             entry.content.trim().takeIf { it.isNotEmpty() }?.let {
                 sections += it
                 used += entry.comment.ifBlank { entry.keys.firstOrNull().orEmpty() }
@@ -237,19 +241,6 @@ object CardPromptAssembler {
             trailingSystemMessage = trailing,
             usedEntryComments = used,
         )
-    }
-
-    /**
-     * 带触发词的设定，这一轮要不要带上。
-     *
-     * 只做「最近的话里出现过这个词」这种直白判断，不做同义词、不做分词。
-     * 这是卡作者写触发词时的预期行为，做得更聪明反而会命中他没想带的条目。
-     */
-    private fun matches(entry: WorldBookEntry, recentText: String): Boolean {
-        if (recentText.isBlank()) return false
-        return entry.keys.any { key ->
-            key.isNotBlank() && recentText.contains(key, ignoreCase = true)
-        }
     }
 
     /**

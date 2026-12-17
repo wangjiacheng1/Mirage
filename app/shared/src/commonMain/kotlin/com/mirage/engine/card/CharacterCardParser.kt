@@ -120,7 +120,7 @@ object CharacterCardParser {
             ?.mapNotNull { it as? JsonObject }
             ?.map { parseEntry(it) }
             ?: emptyList()
-        return WorldBook(name = obj.string("name"), entries = entries)
+        return WorldBook(name = obj.string("name"), entries = entries, scanDepth = obj.int("scan_depth"))
     }
 
     private fun parseEntry(obj: JsonObject): WorldBookEntry {
@@ -137,6 +137,8 @@ object CharacterCardParser {
             // 表现是「卡导进来了但一点设定都不起作用」，极难想到是这里
             enabled = obj.bool("enabled") ?: !(obj.bool("disable") ?: false),
             selective = obj.bool("selective") ?: false,
+            selectiveLogic = obj.int("selectiveLogic") ?: obj.int("selective_logic") ?: 0,
+            scanDepth = obj.int("scanDepth") ?: (obj["extensions"] as? JsonObject)?.int("scan_depth"),
             insertionOrder = obj.int("insertion_order") ?: obj.int("order") ?: 0,
             positionRaw = positionRaw,
             position = resolvePosition(positionRaw),

@@ -33,10 +33,16 @@ import com.mirage.engine.card.rawJsonText
 import com.mirage.engine.llm.ProviderCatalog
 import com.mirage.engine.prompt.CardMacros
 import com.mirage.engine.prompt.CardPromptAssembler
+import com.mirage.engine.prompt.assembleNarrativeRequest
 import com.mirage.engine.prompt.TokenBreakdown
 import com.mirage.engine.prompt.TokenFit
 import com.mirage.engine.prompt.TokenBudget
 import com.mirage.engine.prompt.EntryPurpose
+import com.mirage.engine.prompt.SharedNarrativePreset
+import com.mirage.engine.prompt.SharedWorldBook
+import com.mirage.engine.prompt.StoryResourceBinding
+import com.mirage.engine.prompt.StoryResourceLibrary
+import com.mirage.engine.prompt.StoryResourceSnapshot
 import com.mirage.engine.state.StateDisplayInference
 import com.mirage.engine.state.FieldPresentation
 import com.mirage.engine.state.StateDisplayProfile
@@ -84,6 +90,7 @@ import com.mirage.android.app.MirageContainer
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.config.PlaceholderStateProfile
 import com.mirage.android.data.SelectionStore
+import com.mirage.android.data.StoryResourceStore
 import com.mirage.android.ui.theme.ThemeMode
 import com.mirage.android.data.ImageStore
 
@@ -337,6 +344,7 @@ data class ChatUiState(
     val narrativePresetEnabled: Boolean = true,
     /** 当前这段是不是就是出厂那份。界面据此决定要不要给「恢复默认」。 */
     val narrativePresetIsDefault: Boolean = true,
+    val storyResources: StoryResourceLibrary = StoryResourceLibrary(),
 ) {
 
     /**
@@ -476,6 +484,7 @@ class ChatViewModel(
     private val chatClient: ChatCompletionClient,
     private val credentialStore: CredentialStore,
     private val selectionStore: SelectionStore,
+    private val storyResourceStore: StoryResourceStore,
     private val settlementCoordinator: SettlementCoordinator,
     private val summaryCoordinator: SummaryCoordinator,
     private val chatStore: ChatStore,
@@ -542,6 +551,7 @@ class ChatViewModel(
 
     /** 当前这张卡。没导入时为 null，这时按内置占位档跑。 */
     private var card: CharacterCard? = null
+    private var activeStoryResources = StoryResourceSnapshot()
 
     /**
      * 卡作者写的字段说明。
@@ -627,6 +637,7 @@ class ChatViewModel(
                     AppSwitches.USE_GLOBAL_NARRATIVE_PRESET,
                 ),
                 narrativePresetIsDefault = selectionStore.readNarrativePreset() == null,
+                storyResources = storyResourceStore.read(),
                 themeMode = selectionStore.readThemeMode(),
             ),
         )
@@ -1164,50 +1175,32 @@ class ChatViewModel(
         // 以及当前状态栏的数值（只让模型看，不让它在正文里写数值）
         val currentCard = card
         if (currentCard != null) {
-            // 只拿最近几条聊天去匹配触发词。早就过去的话题不该一直把设定顶在上下文里
-            val recent = (remaining.takeLast(AppSwitches.RECENT_SCAN_MESSAGES).map { it.text } + listOfNotNull(newInput))
-                .joinToString("\n")
-            val prompt = CardPromptAssembler.buildNarrativePrompt(
+            val fit = assembleNarrativeRequest(
                 card = currentCard,
-                recentText = recent,
-                stateValues = if (AppSwitches.SEND_STATE_WITH_NARRATIVE) {
-                    stateStore.values.value
-                } else {
-                    emptyMap()
+                history = remaining.mapNotNull { entry ->
+                    entry.text.takeIf { it.isNotBlank() }?.let {
+                        ChatMessage(if (entry.fromUser) ChatRole.User else ChatRole.Assistant, it)
+                    }
                 },
-                // 用当前实际在用的那份（可能是用户改过的）。
-                // 关掉开关、或者内容被清空时都不发
-                globalPreset = _state.value.narrativePreset
-                    .takeIf { _state.value.narrativePresetEnabled && it.isNotBlank() },
+                newInput = newInput,
+                recentTexts = remaining.map { it.text } + listOfNotNull(newInput),
+                stateValues = if (AppSwitches.SEND_STATE_WITH_NARRATIVE) stateStore.values.value else emptyMap(),
+                globalPreset = _state.value.narrativePreset.takeIf { _state.value.narrativePresetEnabled && it.isNotBlank() },
                 storySummary = summarySection,
+                storyResources = activeStoryResources,
             )
-            leading += prompt.systemMessages
-            examples = prompt.exampleMessages
-            prompt.trailingSystemMessage?.let { tail += it }
-        } else if (summarySection != null) {
-            // 没导卡也可能压过。这时上面那套不走，摘要就得自己发一条 ——
-            // 漏掉的话原文已经被排除、摘要又没发，那几十轮等于凭空消失了
-            leading += ChatMessage(ChatRole.System, summarySection)
+            publishContextUsage(fit)
+            return fit
         }
-
-        val middle = remaining.mapNotNull { entry ->
-            // 空内容的历史条目不能发出去，发送前自检会直接拦下整个请求
-            entry.text.takeIf { it.isNotBlank() }?.let {
-                ChatMessage(
-                    role = if (entry.fromUser) ChatRole.User else ChatRole.Assistant,
-                    content = it,
-                )
-            }
-        }
-
-        // 这一轮用户说的话要排在队尾要求之前 —— 队尾要求的用意就是离模型最近
-        newInput?.let { tail.add(0, ChatMessage(ChatRole.User, it)) }
-
+        // 没导卡也可能压过。这时上面的卡装配不走，摘要不能再漏掉。
         return TokenBudget.fit(
-            leading = leading,
-            history = middle,
-            tail = tail,
-            examples = examples,
+            leading = summarySection?.let { listOf(ChatMessage(ChatRole.System, it)) }.orEmpty(),
+            history = remaining.mapNotNull { entry ->
+                entry.text.takeIf { it.isNotBlank() }?.let {
+                    ChatMessage(if (entry.fromUser) ChatRole.User else ChatRole.Assistant, it)
+                }
+            },
+            tail = newInput?.let { listOf(ChatMessage(ChatRole.User, it)) }.orEmpty(),
         )
     }
 
@@ -1758,6 +1751,7 @@ class ChatViewModel(
             expandMacros(init?.values ?: emptyMap(), restoredCard.name)
         }
         card = restoredCard
+        activeStoryResources = StoryResourceSnapshot.decode(session.storyResourcesJson)
         schema = if (restoredCard == null) {
             PlaceholderStateProfile.schema
         } else {
@@ -1873,6 +1867,7 @@ class ChatViewModel(
      * 上一局第 1 轮那条消息，回执就挂错了位置。
      */
     private fun clearCurrentSession() {
+        activeStoryResources = StoryResourceSnapshot()
         pendingReply = false
         // 跟着卡走，卡清了它也得清 —— 留着会让下一局拿上一张卡的图标去画状态栏
         savedPresentations = emptyMap()
@@ -2206,6 +2201,43 @@ class ChatViewModel(
 
     fun dismissCardImportFailure() = _state.update { it.copy(cardImportFailure = null) }
 
+    /** 保存公共世界书。使用它的旧故事继续用开局时那一份。 */
+    fun saveSharedBook(book: SharedWorldBook) = changeStoryResources { library ->
+        library.copy(books = if (library.books.any { it.id == book.id }) {
+            library.books.map { if (it.id == book.id) book else it }
+        } else library.books + book)
+    }
+
+    /** 保存可以给角色卡复用的正文预设。 */
+    fun saveSharedPreset(preset: SharedNarrativePreset) = changeStoryResources { library ->
+        library.copy(presets = if (library.presets.any { it.id == preset.id }) {
+            library.presets.map { if (it.id == preset.id) preset else it }
+        } else library.presets + preset)
+    }
+
+    fun deleteSharedBook(id: String) = changeStoryResources { it.withoutBook(id) }
+
+    fun deleteSharedPreset(id: String) = changeStoryResources { it.withoutPreset(id) }
+
+    /** 记下这张卡以后开局时要使用的公共资源。 */
+    fun bindStoryResources(cardId: Long, binding: StoryResourceBinding) {
+        if (_state.value.cards.none { it.id == cardId }) return
+        changeStoryResources { library ->
+            val valid = StoryResourceBinding(
+                bookIds = binding.bookIds.distinct().filter { id -> library.books.any { it.id == id } },
+                presetId = binding.presetId?.takeIf { id -> library.presets.any { it.id == id } },
+            )
+            library.copy(bindings = if (valid == StoryResourceBinding()) library.bindings - cardId
+                else library.bindings + (cardId to valid))
+        }
+    }
+
+    private fun changeStoryResources(change: (StoryResourceLibrary) -> StoryResourceLibrary) {
+        val library = change(_state.value.storyResources)
+        storyResourceStore.write(library)
+        _state.update { it.copy(storyResources = library) }
+    }
+
     /**
      * 用卡库里的某一张卡开一局新的。
      *
@@ -2239,6 +2271,7 @@ class ChatViewModel(
                     ?.let { imageStore.delete(CardExtras.avatarOf(it.card)) }
             }
             chatStore.deleteCard(cardId)
+            changeStoryResources { it.copy(bindings = it.bindings - cardId) }
             refreshSessions()
         }
     }
@@ -2279,11 +2312,14 @@ class ChatViewModel(
         // 刚存进去的那一版就是这一局用的版本。取回来而不是自己算，
         // 是因为「重复导入算不算新版本」这件事由卡库说了算
         val revision = chatStore.loadCard(cardId)?.revision
+        activeStoryResources = _state.value.storyResources.snapshotFor(cardId)
+        val resourceSnapshot = activeStoryResources.encodeOrNull()
 
         sessionId = chatStore.createSession(
             title = imported.name,
             cardJson = imported.rawJsonText(),
             createdAt = now,
+            storyResourcesJson = resourceSnapshot,
         )
         // 记下这一局用的是哪张卡的第几版 —— 之后才能判断它有没有落后
         chatStore.syncSessionCard(
@@ -2379,6 +2415,7 @@ class ChatViewModel(
             chatClient = container.chatClient,
             credentialStore = container.credentialStore,
             selectionStore = container.selectionStore,
+            storyResourceStore = container.storyResourceStore,
             settlementCoordinator = container.settlementCoordinator,
             summaryCoordinator = container.summaryCoordinator,
             chatStore = container.chatStore,

@@ -11,6 +11,7 @@ import com.mirage.engine.store.ChatStore
 import com.mirage.engine.store.createRoomChatStore
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.data.SelectionStore
+import com.mirage.android.data.StoryResourceStore
 import com.mirage.android.data.ImageStore
 
 /**
@@ -27,6 +28,7 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
 
     /** 记住上次选过的接入点与模型名。非机密，不走加密通道。 */
     val selectionStore: SelectionStore = SelectionStore(context)
+    val storyResourceStore = StoryResourceStore(context)
 
     /** 凭据存放。交给系统密钥库保护，我们自己拿不到密钥材料。 */
     val credentialStore: CredentialStore = AndroidKeystoreCredentialStore(context)
