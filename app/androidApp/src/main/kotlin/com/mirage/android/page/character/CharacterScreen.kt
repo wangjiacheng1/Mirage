@@ -47,7 +47,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mirage.android.R
-import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.ui.GlassCard
 import com.mirage.android.ui.theme.MirageColors
 import com.mirage.engine.card.CardParseFailure
@@ -83,14 +82,20 @@ private fun openCard(
  */
 @Composable
 fun CharacterScreen(
-    viewModel: ChatViewModel,
+    viewModel: CharacterViewModel,
+    storyResourcesViewModel: StoryResourcesViewModel,
+    currentCardName: String?,
+    onStartCard: (Long, () -> Unit, (CardParseFailure) -> Unit) -> Unit,
+    onImportCard: (String) -> Unit,
     /** 去编辑这张卡。读不出来的卡不会走到这里。 */
     onEditCard: (StoredCard) -> Unit,
     onCreateCard: () -> Unit,
     /** 新存档创建完成后，进入独立的全屏聊天页。 */
     onStartChat: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
+    val cards by viewModel.cards.collectAsState()
+    val cardImportFailure by viewModel.cardImportFailure.collectAsState()
+    val resourceLibrary by storyResourcesViewModel.library.collectAsState()
     val context = LocalContext.current
 
     // 读不出来的那张。为 null 表示没有这回事
@@ -113,7 +118,7 @@ fun CharacterScreen(
         }.getOrNull()
         // 读文件失败（权限、文件被移走）和「内容不是角色卡」是两回事，分开提示 ——
         // 混在一起用户会对着一张好卡反复怀疑卡有问题
-        if (text == null) readFailed = true else viewModel.importCard(text)
+        if (text == null) readFailed = true else viewModel.importCard(text, onValid = onImportCard)
     }
 
     Column(
@@ -166,7 +171,7 @@ fun CharacterScreen(
             }
         }
 
-        if (state.cards.isEmpty()) {
+        if (cards.isEmpty()) {
             EmptyLibrary()
         } else {
             LazyVerticalGrid(
@@ -175,11 +180,11 @@ fun CharacterScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(state.cards, key = { it.id }) { card ->
+                items(cards, key = { it.id }) { card ->
                     CardTile(
                         card = card,
                         // 当前正在玩的那张要标出来，否则一屏卡片分不清在哪一局
-                        current = card.name == state.cardSummary?.name,
+                        current = card.name == currentCardName,
                         onClick = { starting = card },
                         onLongClick = { openCard(card, onEditCard) { unreadable = card } },
                     )
@@ -215,9 +220,9 @@ fun CharacterScreen(
                         )
                     }
                     Text(stringResource(R.string.card_start_confirm))
-                    val resources = state.storyResources.snapshotFor(card.id)
-                    val preset = resources.preset?.name ?: stringResource(R.string.story_resource_inherit)
-                    Text(stringResource(R.string.story_resource_selected, resources.books.size, preset))
+                    val selected = resourceLibrary.snapshotFor(card.id)
+                    val preset = selected.preset?.name ?: stringResource(R.string.story_resource_inherit)
+                    Text(stringResource(R.string.story_resource_selected, selected.books.size, preset))
                     TextButton(onClick = { bindingCard = card; starting = null }) {
                         Text(stringResource(R.string.story_resource_binding))
                     }
@@ -232,7 +237,7 @@ fun CharacterScreen(
                         Text(stringResource(R.string.card_edit_open))
                     }
                     TextButton(onClick = {
-                        viewModel.startWithCard(card.id, onStarted = onStartChat)
+                        onStartCard(card.id, onStartChat, viewModel::reportCardImportFailure)
                         starting = null
                     }) {
                         Text(stringResource(R.string.card_start))
@@ -248,15 +253,15 @@ fun CharacterScreen(
     }
 
     if (showResources) {
-        StoryResourceLibraryDialog(state.storyResources, viewModel, onClose = { showResources = false })
+        StoryResourceLibraryDialog(resourceLibrary, storyResourcesViewModel, onClose = { showResources = false })
     }
     bindingCard?.let { card ->
         StoryResourceBindingDialog(
-            library = state.storyResources,
-            binding = state.storyResources.bindings[card.id] ?: StoryResourceBinding(),
+            library = resourceLibrary,
+            binding = resourceLibrary.bindings[card.id] ?: StoryResourceBinding(),
             onClose = { bindingCard = null; starting = card },
             onSave = { binding ->
-                viewModel.bindStoryResources(card.id, binding)
+                storyResourcesViewModel.bindStoryResources(card.id, binding)
                 bindingCard = null
                 starting = card
             },
@@ -311,7 +316,7 @@ fun CharacterScreen(
         )
     }
 
-    state.cardImportFailure?.let { failure ->
+    cardImportFailure?.let { failure ->
         AlertDialog(
             onDismissRequest = viewModel::dismissCardImportFailure,
             text = { Text(importFailureText(failure)) },

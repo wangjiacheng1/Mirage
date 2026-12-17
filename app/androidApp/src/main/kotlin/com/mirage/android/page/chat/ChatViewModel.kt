@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.mirage.engine.chat.ChatTurnState
-import com.mirage.engine.credential.CredentialPreview
 import com.mirage.engine.credential.CredentialStore
 import com.mirage.engine.llm.ChatCompletionClient
 import com.mirage.engine.llm.ChatCompletionRequest
@@ -13,24 +12,15 @@ import com.mirage.engine.llm.ChatRole
 import com.mirage.engine.card.CardParseFailure
 import com.mirage.engine.card.CardParseResult
 import com.mirage.engine.card.CardStateInit
-import com.mirage.engine.card.CardEditor
 import com.mirage.engine.card.CardExtras
 import com.mirage.engine.card.CardStateEditor
-import com.mirage.engine.card.EditableStateField
-import com.mirage.engine.card.CardField
 import com.mirage.engine.card.CardStateInitializer
 import com.mirage.engine.card.CardTextSanitizer
 import com.mirage.engine.history.MessageTree
 import com.mirage.engine.card.CharacterCard
-import com.mirage.engine.card.CardCreation
-import com.mirage.engine.card.CardInterview
-import com.mirage.engine.card.CardInterviewDraft
-import com.mirage.engine.card.CardInterviewResult
-import com.mirage.android.R
 import kotlinx.coroutines.CancellationException
 import com.mirage.engine.card.CharacterCardParser
 import com.mirage.engine.card.rawJsonText
-import com.mirage.engine.llm.ProviderCatalog
 import com.mirage.engine.prompt.CardMacros
 import com.mirage.engine.prompt.CardPromptAssembler
 import com.mirage.engine.prompt.assembleNarrativeRequest
@@ -38,10 +28,6 @@ import com.mirage.engine.prompt.TokenBreakdown
 import com.mirage.engine.prompt.TokenFit
 import com.mirage.engine.prompt.TokenBudget
 import com.mirage.engine.prompt.EntryPurpose
-import com.mirage.engine.prompt.SharedNarrativePreset
-import com.mirage.engine.prompt.SharedWorldBook
-import com.mirage.engine.prompt.StoryResourceBinding
-import com.mirage.engine.prompt.StoryResourceLibrary
 import com.mirage.engine.prompt.StoryResourceSnapshot
 import com.mirage.engine.state.StateDisplayInference
 import com.mirage.engine.state.FieldPresentation
@@ -70,10 +56,6 @@ import com.mirage.engine.state.StateEventLog
 import com.mirage.engine.state.StateSchema
 import com.mirage.engine.state.StateStore
 import com.mirage.engine.state.StateValue
-import com.mirage.engine.store.BackupImportSummary
-import com.mirage.engine.store.BackupReadFailure
-import com.mirage.engine.store.BackupReadResult
-import com.mirage.engine.store.BackupService
 import com.mirage.engine.store.ChatStore
 import com.mirage.engine.store.ReceiptJson
 import com.mirage.engine.store.StoredCard
@@ -90,8 +72,10 @@ import com.mirage.android.app.MirageContainer
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.config.PlaceholderStateProfile
 import com.mirage.android.data.SelectionStore
-import com.mirage.android.data.StoryResourceStore
-import com.mirage.android.ui.theme.ThemeMode
+import com.mirage.android.data.AppSettingsRepository
+import com.mirage.android.data.CardLibraryRepository
+import com.mirage.android.data.ConfigIssue
+import com.mirage.android.data.StoryResourcesRepository
 import com.mirage.android.data.ImageStore
 
 /**
@@ -134,20 +118,6 @@ data class CardSummary(
     /** 这张卡自己带了算数值的规则没有。 */
     val hasSettlementRules: Boolean,
 )
-
-/**
- * 备份操作的结果。
- *
- * 只给分类和数字，具体说什么由界面决定。
- */
-sealed interface BackupNotice {
-    /** 导出成功，带上写出去的内容有多大，让用户对文件大小有个预期。 */
-    data class Exported(val sessionCount: Int, val byteCount: Int) : BackupNotice
-
-    data class Imported(val summary: BackupImportSummary) : BackupNotice
-
-    data class Failed(val code: BackupReadFailure?) : BackupNotice
-}
 
 /**
  * 这一局的卡和角色库里那张对不对得上。
@@ -234,26 +204,12 @@ data class SettlementView(
             )
 }
 
-/** 配置不全时的阻塞项。只给分类，文案由界面决定。 */
-enum class ConfigIssue {
-    MissingCredential,
-    MissingModel,
-}
-
 /** 界面需要的全部状态。 */
 data class ChatUiState(
-    //模型提供商ID
-    val providerId: String,
-    //模型ID
-    val modelId: String,
-    val credentialPreview: String = "",
-    val hasCredential: Boolean = false,
     //对话记录
     val transcript: List<TranscriptEntry> = emptyList(),
     //一次请求的完整状态枚举
     val turn: ChatTurnState = ChatTurnState(),
-    //配置不全时的阻塞项
-    val issue: ConfigIssue? = null,
     /** 当前权威数值。来自状态仓，界面只读。 */
     val stateValues: Map<String, StateValue> = emptyMap(),
     /** 每一轮的结算记录，按提交顺序。 */
@@ -271,8 +227,6 @@ data class ChatUiState(
     val cardAvatar: String? = null,
     /** 这一局的聊天页背景图文件名。没设过时为 null,用默认的那几团色晕。 */
     val chatBackground: String? = null,
-    /** 用哪套配色：跟随系统 / 浅色 / 深色。 */
-    val themeMode: ThemeMode = ThemeMode.System,
     /** 卡库里的全部卡，最近用过的排在前面。角色页的网格就是它。 */
     val cards: List<StoredCard> = emptyList(),
     /**
@@ -297,8 +251,6 @@ data class ChatUiState(
     val card: CharacterCard? = null,
 
 
-    /** 导入卡失败的原因。只给分类，文案由界面决定。 */
-    val cardImportFailure: CardParseFailure? = null,
     /** 全部存档，最近玩过的排在前面。 */
     val sessions: List<SessionSummary> = emptyList(),
     /** 当前打开的是哪一局。 */
@@ -316,8 +268,6 @@ data class ChatUiState(
     val estimatedPromptTokens: Int = 0,
     /** 这次请求里设定、示范、历史、本轮各占多少。给占用条用。 */
     val tokenBreakdown: TokenBreakdown = TokenBreakdown(),
-    /** 备份导出 / 导入之后要显示的那条结果。为 null 表示没有待显示的结果。 */
-    val backupNotice: BackupNotice? = null,
     /** 这一局已经压好的剧情摘要，按轮次先后。含那些因为切了版本而暂时不算数的。 */
     val volumes: List<StoredVolume> = emptyList(),
     /**
@@ -334,17 +284,6 @@ data class ChatUiState(
     val compacting: Boolean = false,
     /** 压缩完要显示的那条结果。为 null 表示没有待显示的结果。 */
     val compactionNotice: CompactionNotice? = null,
-    /**
-     * 写在所有卡设定前面的那段通用叙事要求，当前实际在用的内容。
-     *
-     * 用户改过就是改过的那份，没改过就是出厂那份。
-     */
-    val narrativePreset: String = "",
-    /** 要不要把上面那段发出去。关掉之后只发卡自己的内容。 */
-    val narrativePresetEnabled: Boolean = true,
-    /** 当前这段是不是就是出厂那份。界面据此决定要不要给「恢复默认」。 */
-    val narrativePresetIsDefault: Boolean = true,
-    val storyResources: StoryResourceLibrary = StoryResourceLibrary(),
 ) {
 
     /**
@@ -462,8 +401,6 @@ data class ChatUiState(
         return settlements.take(index).count { it.status == SettlementStatus.Pending }
     }
 
-    val profile: ProviderProfile?
-        get() = ProviderCatalog.findById(providerId)
 }
 
 /**
@@ -484,7 +421,9 @@ class ChatViewModel(
     private val chatClient: ChatCompletionClient,
     private val credentialStore: CredentialStore,
     private val selectionStore: SelectionStore,
-    private val storyResourceStore: StoryResourceStore,
+    private val appSettings: AppSettingsRepository,
+    private val cardLibrary: CardLibraryRepository,
+    private val storyResources: StoryResourcesRepository,
     private val settlementCoordinator: SettlementCoordinator,
     private val summaryCoordinator: SummaryCoordinator,
     private val chatStore: ChatStore,
@@ -617,32 +556,14 @@ class ChatViewModel(
     private var messageTree: MessageTree = MessageTree(emptyList())
 
     init {
-        // 优先沿用上次的选择；没有记录时才退回到第一个已验证的接入点
-        val restoredId = selectionStore.readProviderId()
-        val profile = restoredId?.let { ProviderCatalog.findById(it) }
-            ?: ProviderCatalog.verified.first()
         _state = MutableStateFlow(
             ChatUiState(
-                providerId = profile.id,
-                modelId = selectionStore.readModelId(profile.id)
-                    ?: profile.defaultModelId.orEmpty(),
                 // 没导入卡时也要有显示方案，否则状态栏上的占位数值全都只能写数字
                 display = displayProfileOf(PlaceholderStateProfile.initialValues),
                 hudOrder = hudOrder,
-                // 用户改过就用改过的，没改过用出厂那份。
-                // 注意「改成空串」也算改过 —— 那是「我故意一个字都不要发」
-                narrativePreset = selectionStore.readNarrativePreset()
-                    ?: AppSwitches.GLOBAL_NARRATIVE_PRESET,
-                narrativePresetEnabled = selectionStore.readPresetEnabled(
-                    AppSwitches.USE_GLOBAL_NARRATIVE_PRESET,
-                ),
-                narrativePresetIsDefault = selectionStore.readNarrativePreset() == null,
-                storyResources = storyResourceStore.read(),
-                themeMode = selectionStore.readThemeMode(),
             ),
         )
         state = _state.asStateFlow()
-        refreshCredentialPresence()
     }
 
     /**
@@ -671,6 +592,11 @@ class ChatViewModel(
         // 界面只认一个状态对象，不直接订阅引擎里的多个来源 ——
         // 那会让「这一帧看到的数值和回执是不是同一时刻的」变得无法保证
         viewModelScope.launch {
+            cardLibrary.cards.collect { cards ->
+                _state.update { it.copy(cards = cards) }
+            }
+        }
+        viewModelScope.launch {
             stateStore.values.collect { values ->
                 _state.update { it.copy(stateValues = values) }
             }
@@ -685,112 +611,6 @@ class ChatViewModel(
     }
 
     // ------------------------------------------------------------------
-    // 配置
-    // ------------------------------------------------------------------
-
-    fun selectProvider(providerId: String) {
-        val profile = ProviderCatalog.findById(providerId) ?: return
-        selectionStore.writeProviderId(providerId)
-        _state.update {
-            it.copy(
-                providerId = providerId,
-                // 换来源时优先用该来源上次填过的模型名，其次是它的建议值。
-                // 绝不沿用上一个来源的模型名 —— 那必然无效，而服务端会回
-                // 「模型不存在」，把排查方向引向完全错误的地方
-                modelId = selectionStore.readModelId(providerId)
-                    ?: profile.defaultModelId.orEmpty(),
-                // 摘要属于上一个来源，必须清掉，否则会让人以为新来源也配好了
-                credentialPreview = "",
-                issue = null,
-            )
-        }
-        refreshCredentialPresence()
-    }
-
-    fun updateModelId(value: String) {
-        selectionStore.writeModelId(_state.value.providerId, value)
-        _state.update { it.copy(modelId = value, issue = null) }
-    }
-
-    fun saveCredential(secret: String) {
-        val trimmed = secret.trim()
-        if (trimmed.isEmpty()) return
-        viewModelScope.launch {
-            credentialStore.write(_state.value.providerId, trimmed)
-            // 摘要用刚输入的值现算，而不是再读一次解密。
-            // 能少接触一次明文就少一次
-            _state.update {
-                it.copy(
-                    credentialPreview = CredentialPreview.of(trimmed),
-                    hasCredential = true,
-                    issue = null,
-                )
-            }
-        }
-    }
-
-    fun clearCredential() {
-        viewModelScope.launch {
-            credentialStore.delete(_state.value.providerId)
-            _state.update { it.copy(credentialPreview = "", hasCredential = false) }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // 通用叙事要求
-    // ------------------------------------------------------------------
-
-    /**
-     * 改写通用叙事要求。
-     *
-     * 这段话写在所有卡设定前面，管的是「怎么写」：篇幅、由谁扮演、
-     * 玩家那句话该怎么理解。改完下一轮就生效，**不影响已经聊过的内容**。
-     *
-     * 存成空串是允许的，含义是「一个字都不要发」。这和「没改过」不一样，
-     * 所以空串也要存下来，不能当成没改过又把出厂那份发回去。
-     */
-    fun updateNarrativePreset(text: String) {
-        selectionStore.writeNarrativePreset(text)
-        _state.update {
-            it.copy(narrativePreset = text, narrativePresetIsDefault = false)
-        }
-        // 这段在上下文里占位置，改完占用条要跟着变
-        refreshContextUsage()
-    }
-
-    /** 回到出厂那份通用叙事要求。 */
-    fun resetNarrativePreset() {
-        selectionStore.clearNarrativePreset()
-        _state.update {
-            it.copy(
-                narrativePreset = AppSwitches.GLOBAL_NARRATIVE_PRESET,
-                narrativePresetIsDefault = true,
-            )
-        }
-        refreshContextUsage()
-    }
-
-    /** 开关这段通用叙事要求。关掉之后只发卡自己的内容。 */
-    fun setNarrativePresetEnabled(enabled: Boolean) {
-        selectionStore.writePresetEnabled(enabled)
-        _state.update { it.copy(narrativePresetEnabled = enabled) }
-        refreshContextUsage()
-    }
-
-    /**
-     * 刷新「是否已配置」。
-     *
-     * 只查存在性，不解密。界面要显示的只是「配过没配过」，
-     * 为此解密一次没有必要，而每次解密都是一次让明文落在内存里的机会。
-     */
-    private fun refreshCredentialPresence() {
-        viewModelScope.launch {
-            val present = credentialStore.contains(_state.value.providerId)
-            _state.update { it.copy(hasCredential = present) }
-        }
-    }
-
-    // ------------------------------------------------------------------
     // 发送一条对话
     // ------------------------------------------------------------------
 
@@ -802,19 +622,20 @@ class ChatViewModel(
         if (_state.value.turn.isActive) return
 
         val snapshot = _state.value
-        if (snapshot.modelId.isBlank()) {
-            _state.update { it.copy(issue = ConfigIssue.MissingModel) }
+        val settings = appSettings.state.value
+        if (settings.modelId.isBlank()) {
+            appSettings.reportIssue(ConfigIssue.MissingModel)
             return
         }
-        val profile = snapshot.profile ?: return
+        val profile = settings.profile ?: return
 
         // 请求内容在追加这一条之前就定下来，避免「把本轮提问重复两次」这种顺序错误
         val outgoing = buildOutgoingMessages(snapshot.transcript, text)
 
         streamJob = viewModelScope.launch {
-            val secret = credentialStore.read(snapshot.providerId)
+            val secret = credentialStore.read(settings.providerId)
             if (secret.isNullOrBlank()) {
-                _state.update { it.copy(issue = ConfigIssue.MissingCredential) }
+                appSettings.reportIssue(ConfigIssue.MissingCredential)
                 return@launch
             }
 
@@ -827,11 +648,11 @@ class ChatViewModel(
                 it.copy(
                     transcript = it.transcript + userEntry,
                     turn = ChatTurnState().started(),
-                    issue = null,
                 )
             }
 
-            streamReply(profile, secret, snapshot.modelId, outgoing)
+            appSettings.dismissIssue()
+            streamReply(profile, secret, settings.modelId, outgoing)
         }
     }
 
@@ -918,21 +739,23 @@ class ChatViewModel(
      */
     private suspend fun generateFromHead() {
         val snapshot = _state.value
-        val profile = snapshot.profile ?: return
-        if (snapshot.modelId.isBlank()) {
-            _state.update { it.copy(issue = ConfigIssue.MissingModel) }
+        val settings = appSettings.state.value
+        val profile = settings.profile ?: return
+        if (settings.modelId.isBlank()) {
+            appSettings.reportIssue(ConfigIssue.MissingModel)
             return
         }
-        val secret = credentialStore.read(snapshot.providerId)
+        val secret = credentialStore.read(settings.providerId)
         if (secret.isNullOrBlank()) {
-            _state.update { it.copy(issue = ConfigIssue.MissingCredential) }
+            appSettings.reportIssue(ConfigIssue.MissingCredential)
             return
         }
 
         val outgoing = buildOutgoingMessages(_state.value.transcript, newInput = null)
         pendingReply = true
-        _state.update { it.copy(turn = ChatTurnState().started(), issue = null) }
-        streamReply(profile, secret, snapshot.modelId, outgoing)
+        _state.update { it.copy(turn = ChatTurnState().started()) }
+        appSettings.dismissIssue()
+        streamReply(profile, secret, settings.modelId, outgoing)
     }
 
     /**
@@ -1007,8 +830,6 @@ class ChatViewModel(
         // 在被取消的协程里做挂起调用会立刻再抛一次取消
         commitJob = viewModelScope.launch { commitReply() }
     }
-
-    fun dismissIssue() = _state.update { it.copy(issue = null) }
 
     /**
      * 把本轮已产出的回复定稿进对话记录。
@@ -1107,9 +928,10 @@ class ChatViewModel(
      */
     private suspend fun runSettlement(task: SettlementTask): SettlementOutcome {
         val snapshot = _state.value
-        val profile = snapshot.profile
-        val secret = credentialStore.read(snapshot.providerId)
-        if (profile == null || secret.isNullOrBlank() || snapshot.modelId.isBlank()) {
+        val settings = appSettings.state.value
+        val profile = settings.profile
+        val secret = credentialStore.read(settings.providerId)
+        if (profile == null || secret.isNullOrBlank() || settings.modelId.isBlank()) {
             return SettlementOutcome(
                 turn = task.turn,
                 basedOnRevision = task.basedOnRevision,
@@ -1121,7 +943,7 @@ class ChatViewModel(
             credential = secret,
             // 暂时和正文用同一个模型。两者迟早要分开配置：结算是一次格式明确的
             // 归纳工作，用更便宜的模型就够，而正文要的是文笔
-            modelId = snapshot.modelId,
+            modelId = appSettings.state.value.modelId,
             task = task,
             fieldNotes = cardFieldNotes,
         )
@@ -1162,6 +984,7 @@ class ChatViewModel(
         history: List<TranscriptEntry>,
         newInput: String?,
     ): TokenFit {
+        val settings = appSettings.state.value
         val leading = mutableListOf<ChatMessage>()
         val tail = mutableListOf<ChatMessage>()
         var examples = emptyList<ChatMessage>()
@@ -1185,7 +1008,7 @@ class ChatViewModel(
                 newInput = newInput,
                 recentTexts = remaining.map { it.text } + listOfNotNull(newInput),
                 stateValues = if (AppSwitches.SEND_STATE_WITH_NARRATIVE) stateStore.values.value else emptyMap(),
-                globalPreset = _state.value.narrativePreset.takeIf { _state.value.narrativePresetEnabled && it.isNotBlank() },
+                globalPreset = settings.narrativePreset.takeIf { settings.narrativePresetEnabled && it.isNotBlank() },
                 storySummary = summarySection,
                 storyResources = activeStoryResources,
             )
@@ -1224,7 +1047,7 @@ class ChatViewModel(
      *
      * 传 null 当「这一轮用户说的话」：确实还没说，算出来的就是此刻的真实占用。
      */
-    private fun refreshContextUsage() {
+    fun refreshContextUsage() {
         val snapshot = _state.value
         publishContextUsage(assemblePrompt(snapshot.transcript, newInput = null))
     }
@@ -1295,6 +1118,7 @@ class ChatViewModel(
         if (_state.value.compacting) return
 
         val snapshot = _state.value
+        val settings = appSettings.state.value
         // 只认当前这条线上算数的卷。
         // 用全部卷的话，切回旧版本之后会以为「这些轮次早压过了」而不再压，
         // 可那几卷讲的是另一条线上的事，这条线上的旧轮次就一直按原文发着
@@ -1318,17 +1142,18 @@ class ChatViewModel(
             return
         }
 
-        val profile = snapshot.profile ?: return
+        val profile = settings.profile ?: return
 
         _state.update { it.copy(compacting = true, compactionNotice = null) }
 
         viewModelScope.launch {
             // 凭据是挂起读的，必须在协程里取
-            val credential = credentialStore.read(snapshot.providerId)
+            val credential = credentialStore.read(settings.providerId)
             if (credential.isNullOrBlank()) {
                 _state.update {
-                    it.copy(compacting = false, issue = ConfigIssue.MissingCredential)
+                    it.copy(compacting = false)
                 }
+                appSettings.reportIssue(ConfigIssue.MissingCredential)
                 return@launch
             }
 
@@ -1361,7 +1186,7 @@ class ChatViewModel(
             profile = profile,
             credential = credential,
             request = SummaryPromptBuilder.buildVolumeRequest(
-                modelId = snapshot.modelId,
+                modelId = appSettings.state.value.modelId,
                 transcript = transcript,
             ),
         )
@@ -1401,7 +1226,7 @@ class ChatViewModel(
             profile = profile,
             credential = credential,
             request = SummaryPromptBuilder.buildMergeRequest(
-                modelId = _state.value.modelId,
+                modelId = appSettings.state.value.modelId,
                 volumes = plan.volumes,
             ),
         )
@@ -1613,6 +1438,9 @@ class ChatViewModel(
         }
     }
 
+    /** 备份导入完成后，由 App 根节点通知这里重新读取故事和卡库。 */
+    suspend fun refreshStories() = refreshSessions()
+
     /** 切换到另一局存档。 */
     fun openSession(targetId: Long) {
         if (targetId == sessionId) return
@@ -1644,11 +1472,8 @@ class ChatViewModel(
 
     /** 重新读一遍存档列表。 */
     private suspend fun refreshSessions() {
-        backfillCardLibrary()
+        cardLibrary.refresh()
         val sessions = chatStore.listSessions()
-        // 卡库跟着一起刷新：它俩的「有变化」几乎总是同时发生（导卡开新局、
-        // 切存档、备份导入），分成两处调只会漏掉某一处
-        val cards = chatStore.listCards()
         // 补卡那一步可能刚给这一局记上「用的是哪张卡的第几版」，而界面状态里
         // 还是装载时读到的那份（老存档读到的是两个 null）。这里重新读一遍，
         // 否则「要不要显示同步入口」会一直按过期的值判断
@@ -1657,73 +1482,8 @@ class ChatViewModel(
             it.copy(
                 sessions = sessions,
                 currentSessionId = sessionId,
-                cards = cards,
                 currentCardId = current?.cardId ?: it.currentCardId,
                 currentCardRevision = current?.cardRevision ?: it.currentCardRevision,
-            )
-        }
-    }
-
-    /**
-     * 把「存档里有卡、卡库里没有」的那些卡补进卡库。
-     *
-     * 卡库比存档晚出现，所以有两种情况会让它们对不上：
-     *
-     * - **从老版本升上来**：那时候还没有卡库，卡只存在于存档的 cardJson 里；
-     * - **导入备份**：备份文件里只有存档，没有卡库那一段。
-     *
-     * 两种情况的表现都是「聊天记录还在、角色页是空的」，看起来像卡丢了。
-     *
-     * 放在这个函数里跑，是因为它本来就是「存档或卡库有变化」的唯一出口 ——
-     * 每处各补一次的话，迟早会漏掉某一处。
-     *
-     * 已经有的卡不会被覆盖内容：卡库那边可能被用户改过，而存档里那份是旧的。
-     */
-    private suspend fun backfillCardLibrary() {
-        val library = chatStore.listCards()
-        val byId = library.associateBy { it.id }.toMutableMap()
-        // 边补边往这两张表里加：同一张卡开过好几局时，第二局要能看见
-        // 第一局刚补进去的那张。看不见的话会再存一次，
-        // 把库里的内容覆盖成第二局那份更旧的快照
-        val byName = library.associateBy { it.name }.toMutableMap()
-
-        chatStore.listSessions().forEach { summary ->
-            val session = chatStore.loadSession(summary.id) ?: return@forEach
-
-            // 已经记住用的是哪张卡了，不用再管
-            if (session.cardId != null && byId.containsKey(session.cardId)) return@forEach
-
-            val cardJson = session.cardJson?.takeIf { it.isNotBlank() } ?: return@forEach
-
-            // 库里有同名的就认它；没有才把这一局的卡补进去。
-            // 用这一局最后活动的时间当导入时间 —— 存档里没有「创建时间」这一列，
-            // 而这里只关心「它算什么时候来的」
-            val card = byName[session.title]
-                ?: chatStore.saveCard(session.title, cardJson, session.updatedAt)
-                    .let { chatStore.loadCard(it) }
-                ?: return@forEach
-            byName[card.name] = card
-            byId[card.id] = card
-
-            // 🔴 关键：把「这一局用的是哪张卡的第几版」记上。
-            //
-            // 不记的话，这一局永远处在「不知道用的哪一版」的状态：既没法判断
-            // 落没落后，而且下次改了卡名之后，这里会按旧标题又补出一张同样的卡来。
-            //
-            // 第几版要猜一下：内容和库里那份一模一样就是当前这一版；对不上说明
-            // 这一局用的是更早的某一版，具体哪一版无从得知 —— 记 0。
-            // 版本号从 1 起算，0 一定比任何真实版本早，于是会被判成「落后」，这正确
-            val revision = if (cardJson == card.rawJson) card.revision else 0L
-
-            chatStore.syncSessionCard(
-                sessionId = summary.id,
-                // 卡原文原样写回：这一局照样用自己那份快照，内容一个字不动。
-                // 这一步只是把「它是哪张卡的第几版」补上
-                cardJson = cardJson,
-                cardId = card.id,
-                cardRevision = revision,
-                // 时间也照原样，不然这一局会被顶到存档列表最前面
-                updatedAt = session.updatedAt,
             )
         }
     }
@@ -1782,9 +1542,9 @@ class ChatViewModel(
                 currentCardId = session.cardId,
                 cardAvatar = restoredCard?.let { CardExtras.avatarOf(it) },
                 chatBackground = chatBackground,
-                issue = null,
             )
         }
+        appSettings.dismissIssue()
     }
 
     /**
@@ -1905,57 +1665,6 @@ class ChatViewModel(
     // 改角色卡
     // ------------------------------------------------------------------
 
-    /** 用当前模型跑一轮建卡对话，不读写故事消息。 */
-    suspend fun askCardInterview(
-        messages: List<ChatMessage>,
-        draft: CardInterviewDraft,
-        finalize: Boolean,
-    ): CardInterviewResult? {
-        val snapshot = _state.value
-        val profile = snapshot.profile ?: return null
-        if (snapshot.modelId.isBlank()) return null
-        val secret = credentialStore.read(snapshot.providerId)?.takeIf { it.isNotBlank() } ?: return null
-        return CardInterview(chatClient).ask(profile, secret, snapshot.modelId, messages, draft, finalize)
-    }
-
-    /** 只保存新建卡；成功后刷新卡库，不切当前故事。 */
-    suspend fun saveCreatedCard(
-        draft: CharacterCard,
-        edits: Map<CardField, String>,
-        fields: List<EditableStateField>?,
-        order: List<String>?,
-    ): Int? {
-        val card = CardCreation.finish(draft, edits, fields) ?: return R.string.card_create_invalid
-        return try {
-            // 复制卡的本机头像必须另存，不能让两张卡共用一个会被删除的文件。
-            val source = CardExtras.avatarOf(card)
-            val avatar = imageStore.copyAvatar(source)
-            val raw = if (source == null) card.rawJsonText() else CardExtras.withAvatar(card, avatar)
-            val id = try {
-                chatStore.insertNewCard(card.name, raw, currentTimeMillis())
-            } catch (error: CancellationException) {
-                // 写库可能已经完成，不在取消时删头像。
-                throw error
-            } catch (error: Exception) {
-                imageStore.delete(avatar)
-                throw error
-            }
-            if (id == null) {
-                imageStore.delete(avatar)
-                R.string.card_create_duplicate
-            } else {
-                if (order != null) saveHudOrder(id, order)
-                val cards = chatStore.listCards()
-                _state.update { it.copy(cards = cards) }
-                null
-            }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            R.string.card_create_save_failed
-        }
-    }
-
     /** 读某张卡排过的顺序。没排过时是空表。 */
     fun readHudOrder(cardId: Long): List<String> = selectionStore.readHudOrder(cardId)
 
@@ -1977,32 +1686,10 @@ class ChatViewModel(
         }
     }
 
-    /**
-     * 换某张卡的头像。
-     *
-     * 图片已经由界面复制进本机了，这里只把文件名写进卡。
-     * 写进卡而不是存本地：头像是「这个角色长什么样」，属于卡的一部分，
-     * 换台设备导入这张卡，它该跟着过去（图没跟过去就退回显示首字）。
-     *
-     * 旧的那张图顺手删掉，不然换几次头像就在手机里攒下一堆没人用的文件。
-     */
-    fun changeAvatar(cardId: Long, fileName: String?) {
-        viewModelScope.launch {
-            val stored = chatStore.loadCard(cardId) ?: return@launch
-            val parsed = CharacterCardParser.parse(stored.rawJson) as? CardParseResult.Success
-                ?: return@launch
-
-            val previous = CardExtras.avatarOf(parsed.card)
-            val text = CardExtras.withAvatar(parsed.card, fileName)
-
-            chatStore.updateCard(cardId, stored.name, text, currentTimeMillis())
-            if (previous != fileName) imageStore.delete(previous)
-
-            // 正在玩的就是这张卡时，编辑页和聊天页要立刻看到新头像
-            if (_state.value.currentCardId == cardId) {
-                _state.update { it.copy(cardAvatar = fileName) }
-            }
-            refreshSessions()
+    /** 角色页改完头像后，同步正在使用这张卡的聊天界面。 */
+    fun updateActiveAvatar(cardId: Long, fileName: String?) {
+        if (_state.value.currentCardId == cardId) {
+            _state.update { it.copy(cardAvatar = fileName) }
         }
     }
 
@@ -2012,12 +1699,6 @@ class ChatViewModel(
      * 按存档存，不按卡存：同一张卡开几局，各自可以有不同的氛围。
      * 也不写进卡 —— 背景是「我想看着什么读故事」，和角色是谁无关。
      */
-    /** 换配色。立刻生效，并记下来下次启动还是这套。 */
-    fun setThemeMode(mode: ThemeMode) {
-        selectionStore.writeThemeMode(mode)
-        _state.update { it.copy(themeMode = mode) }
-    }
-
     fun changeChatBackground(fileName: String?) {
         val target = sessionId ?: return
         val previous = chatBackground
@@ -2028,62 +1709,6 @@ class ChatViewModel(
 
         // 换掉的那张图没人再用了
         if (previous != fileName) imageStore.delete(previous)
-    }
-
-    /**
-     * 改卡库里的这张卡。
-     *
-     * 🔴 **改的是卡库那一份，不是当前这一局的快照。**
-     * 卡库是「这张卡长什么样」，存档是「我当时用的是哪个版本」——
-     * 两者分开，才能做到「改了卡、旧故事保持原样、想跟上的时候再同步」。
-     *
-     * 改完版本号加一，所有用这张卡的局都会变成「落后一版」，
-     * 界面据此提示可以同步。
-     *
-     * 正在玩的那一局不受影响：它还用着自己那份卡，要跟上得自己去点同步。
-     */
-    fun editCard(
-        cardId: Long,
-        edits: Map<CardField, String>,
-        /** 状态栏字段。为 null 表示这次没动它们。 */
-        stateFields: List<EditableStateField>? = null,
-    ) {
-        if (edits.isEmpty() && stateFields == null) return
-
-        viewModelScope.launch {
-            // 从卡库读原文，而不是用当前这一局的那份 —— 这一局可能用的是旧版本，
-            // 拿它去改会把卡库里新改的内容覆盖掉
-            val stored = chatStore.loadCard(cardId) ?: return@launch
-
-            // 两种改动都落在同一份原文上，必须一个接一个改：各改各的话，
-            // 后写的那份会把先写的盖掉
-            var text = if (edits.isEmpty()) {
-                stored.rawJson
-            } else {
-                CardEditor.applyEdits(stored.rawJson, edits) ?: return@launch
-            }
-
-            if (stateFields != null) {
-                val mid = CharacterCardParser.parse(text) as? CardParseResult.Success ?: return@launch
-                text = CardStateEditor.apply(mid.card, stateFields) ?: return@launch
-            }
-
-            val parsed = CharacterCardParser.parse(text)
-            if (parsed !is CardParseResult.Success) {
-                // 改出来的东西读不回来说明哪里出了问题。宁可不保存，
-                // 也不能把一张读不了的卡写进卡库
-                _state.update { it.copy(cardImportFailure = (parsed as CardParseResult.Failure).code) }
-                return@launch
-            }
-
-            // 改了角色名就跟着改库里的名字。但重名不行 —— 卡库按名字认卡，
-            // 撞上别人的名字会写不进去，这时保留原名，内容照改
-            val taken = chatStore.listCards().any { it.id != cardId && it.name == parsed.card.name }
-            val name = if (taken) stored.name else parsed.card.name
-
-            chatStore.updateCard(cardId, name, text, currentTimeMillis())
-            refreshSessions()
-        }
     }
 
     /**
@@ -2132,50 +1757,6 @@ class ChatViewModel(
     // 备份
     // ------------------------------------------------------------------
 
-    /**
-     * 把全部存档打包成一段文本，交给界面写进文件。
-     *
-     * 文本在这里生成、由界面负责落盘：挑文件位置是 Android 的事，
-     * 打包是引擎的事，两者分开，打包逻辑就能脱离系统完整测试。
-     */
-    fun exportBackup(onReady: (String) -> Unit) {
-        viewModelScope.launch {
-            val document = BackupService.export(chatStore, currentTimeMillis())
-            val text = BackupService.encode(document)
-            _state.update {
-                it.copy(
-                    backupNotice = BackupNotice.Exported(
-                        sessionCount = document.sessions.size,
-                        byteCount = text.length,
-                    ),
-                )
-            }
-            onReady(text)
-        }
-    }
-
-    /** 读一份备份文件，把里面的存档加进来。 */
-    fun importBackup(text: String) {
-        viewModelScope.launch {
-            when (val result = BackupService.decode(text)) {
-                is BackupReadResult.Failure ->
-                    _state.update { it.copy(backupNotice = BackupNotice.Failed(result.code)) }
-
-                is BackupReadResult.Success -> {
-                    val summary = BackupService.import(chatStore, result.document)
-                    refreshSessions()
-                    _state.update { it.copy(backupNotice = BackupNotice.Imported(summary)) }
-                }
-            }
-        }
-    }
-
-    /** 读文件本身就失败了（权限、文件被移走）。和「内容不是备份」分开报。 */
-    fun reportBackupUnreadable() =
-        _state.update { it.copy(backupNotice = BackupNotice.Failed(null)) }
-
-    fun dismissBackupNotice() = _state.update { it.copy(backupNotice = null) }
-
     // ------------------------------------------------------------------
     // 角色卡
     // ------------------------------------------------------------------
@@ -2189,54 +1770,15 @@ class ChatViewModel(
      * 开场消息直接写进对话记录，不调模型 —— 它是卡里现成的文字，
      * 调一次模型既花钱又会把作者写好的开场改掉。
      */
-    fun importCard(text: String) {
+    fun importCard(text: String, onFailure: (CardParseFailure) -> Unit) {
         when (val result = CharacterCardParser.parse(text)) {
-            is CardParseResult.Failure ->
-                _state.update { it.copy(cardImportFailure = result.code) }
+            is CardParseResult.Failure -> onFailure(result.code)
 
             // 导入要写库，所以放到协程里做
             is CardParseResult.Success -> viewModelScope.launch { applyCard(result.card) }
         }
     }
 
-    fun dismissCardImportFailure() = _state.update { it.copy(cardImportFailure = null) }
-
-    /** 保存公共世界书。使用它的旧故事继续用开局时那一份。 */
-    fun saveSharedBook(book: SharedWorldBook) = changeStoryResources { library ->
-        library.copy(books = if (library.books.any { it.id == book.id }) {
-            library.books.map { if (it.id == book.id) book else it }
-        } else library.books + book)
-    }
-
-    /** 保存可以给角色卡复用的正文预设。 */
-    fun saveSharedPreset(preset: SharedNarrativePreset) = changeStoryResources { library ->
-        library.copy(presets = if (library.presets.any { it.id == preset.id }) {
-            library.presets.map { if (it.id == preset.id) preset else it }
-        } else library.presets + preset)
-    }
-
-    fun deleteSharedBook(id: String) = changeStoryResources { it.withoutBook(id) }
-
-    fun deleteSharedPreset(id: String) = changeStoryResources { it.withoutPreset(id) }
-
-    /** 记下这张卡以后开局时要使用的公共资源。 */
-    fun bindStoryResources(cardId: Long, binding: StoryResourceBinding) {
-        if (_state.value.cards.none { it.id == cardId }) return
-        changeStoryResources { library ->
-            val valid = StoryResourceBinding(
-                bookIds = binding.bookIds.distinct().filter { id -> library.books.any { it.id == id } },
-                presetId = binding.presetId?.takeIf { id -> library.presets.any { it.id == id } },
-            )
-            library.copy(bindings = if (valid == StoryResourceBinding()) library.bindings - cardId
-                else library.bindings + (cardId to valid))
-        }
-    }
-
-    private fun changeStoryResources(change: (StoryResourceLibrary) -> StoryResourceLibrary) {
-        val library = change(_state.value.storyResources)
-        storyResourceStore.write(library)
-        _state.update { it.copy(storyResources = library) }
-    }
 
     /**
      * 用卡库里的某一张卡开一局新的。
@@ -2244,12 +1786,15 @@ class ChatViewModel(
      * 走的是和导入完全相同的路子（`applyCard`）—— 一枚卡从文件进来还是从库里来，
      * 之后要做的事一模一样，没有第二套逻辑的必要。
      */
-    fun startWithCard(cardId: Long, onStarted: () -> Unit = {}) {
+    fun startWithCard(
+        cardId: Long,
+        onStarted: () -> Unit = {},
+        onFailure: (CardParseFailure) -> Unit,
+    ) {
         viewModelScope.launch {
             val stored = chatStore.loadCard(cardId) ?: return@launch
             when (val parsed = CharacterCardParser.parse(stored.rawJson)) {
-                is CardParseResult.Failure ->
-                    _state.update { it.copy(cardImportFailure = parsed.code) }
+                is CardParseResult.Failure -> onFailure(parsed.code)
 
                 is CardParseResult.Success -> {
                     // 记一下刚用过，列表会把它排到最前面
@@ -2260,22 +1805,6 @@ class ChatViewModel(
                     onStarted()
                 }
             }
-        }
-    }
-
-    /** 从卡库里删掉一张卡。已经用它开出来的存档不受影响。 */
-    fun deleteCardFromLibrary(cardId: Long) {
-        viewModelScope.launch {
-            // 先把头像删掉再删卡：卡一没，就再也查不到它用哪张图了，
-            // 那个文件会永远留在手机里没人认领
-            chatStore.loadCard(cardId)?.let { stored ->
-                CharacterCardParser.parse(stored.rawJson)
-                    .let { it as? CardParseResult.Success }
-                    ?.let { imageStore.delete(CardExtras.avatarOf(it.card)) }
-            }
-            chatStore.deleteCard(cardId)
-            changeStoryResources { it.copy(bindings = it.bindings - cardId) }
-            refreshSessions()
         }
     }
 
@@ -2315,7 +1844,7 @@ class ChatViewModel(
         // 刚存进去的那一版就是这一局用的版本。取回来而不是自己算，
         // 是因为「重复导入算不算新版本」这件事由卡库说了算
         val revision = chatStore.loadCard(cardId)?.revision
-        activeStoryResources = _state.value.storyResources.snapshotFor(cardId)
+        activeStoryResources = storyResources.library.value.snapshotFor(cardId)
         val resourceSnapshot = activeStoryResources.encodeOrNull()
 
         sessionId = chatStore.createSession(
@@ -2371,11 +1900,10 @@ class ChatViewModel(
                 ),
                 currentCardRevision = revision,
                 currentCardId = cardId,
-                cardImportFailure = null,
-                issue = null,
                 currentSessionId = sessionId,
             )
         }
+        appSettings.dismissIssue()
         refreshSessions()
     }
 
@@ -2418,7 +1946,9 @@ class ChatViewModel(
             chatClient = container.chatClient,
             credentialStore = container.credentialStore,
             selectionStore = container.selectionStore,
-            storyResourceStore = container.storyResourceStore,
+            appSettings = container.appSettings,
+            cardLibrary = container.cardLibrary,
+            storyResources = container.storyResources,
             settlementCoordinator = container.settlementCoordinator,
             summaryCoordinator = container.summaryCoordinator,
             chatStore = container.chatStore,

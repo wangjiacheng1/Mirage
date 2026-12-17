@@ -1,5 +1,7 @@
 package com.mirage.android.page.chat
 
+import com.mirage.android.data.AppSettingsState
+import com.mirage.android.data.ConfigIssue
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -120,6 +122,7 @@ private fun DrawScope.drawImageSafely(file: java.io.File, fallback: Color) {
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
+    configIssue: ConfigIssue? = null,
     onBack: (() -> Unit)? = null,
     onSettings: (() -> Unit)? = null,
 ) {
@@ -227,7 +230,7 @@ fun ChatScreen(
             }
 
             //输入框上方的状态与用量提示
-            StatusArea(state)
+            StatusArea(state, issue = configIssue)
 
             //输入框
             InputRow(
@@ -277,7 +280,7 @@ fun ChatScreen(
 /** 模型通道配置区：选接入点、填模型名、存密钥。「我的」页签在用。 */
 @Composable
 fun ConfigPanel(
-    state: ChatUiState,
+    state: AppSettingsState,
     onSelectProvider: (String) -> Unit,
     onModelChange: (String) -> Unit,
     onSaveCredential: (String) -> Unit,
@@ -689,9 +692,9 @@ private fun AssistantBlock(text: String, speaker: String?) {
 // ---------------------------------------------------------------------------
 
 @Composable
-private fun StatusArea(state: ChatUiState) {
+private fun StatusArea(state: ChatUiState, issue: ConfigIssue?) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        state.issue?.let { issue ->
+        issue?.let { issue ->
             Text(
                 text = stringResource(
                     when (issue) {

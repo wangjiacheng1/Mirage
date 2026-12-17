@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.mirage.android.R
 import com.mirage.android.page.chat.BackupSection
+import com.mirage.android.page.chat.BackupViewModel
 import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.page.chat.CompactionSection
 import com.mirage.android.page.chat.ConfigPanel
@@ -49,8 +50,14 @@ import com.mirage.android.ui.theme.ThemeMode
  * 偶尔用的（备份、调试）往后放。
  */
 @Composable
-fun SettingsScreen(viewModel: ChatViewModel) {
+fun SettingsScreen(
+    viewModel: ChatViewModel,
+    settingsViewModel: SettingsViewModel,
+    backupViewModel: BackupViewModel,
+) {
     val state by viewModel.state.collectAsState()
+    val settingsState by settingsViewModel.state.collectAsState()
+    val backupState by backupViewModel.state.collectAsState()
 
     // 当前展开的是哪一项。为 null 表示都收着
     var opened by remember { mutableStateOf<SettingsItem?>(null) }
@@ -73,20 +80,20 @@ fun SettingsScreen(viewModel: ChatViewModel) {
         SettingsGroup(stringResource(R.string.settings_group_model)) {
             SettingsCell(
                 title = stringResource(R.string.settings_channel),
-                subtitle = state.modelId.takeIf { it.isNotBlank() },
+                subtitle = settingsState.modelId.takeIf { it.isNotBlank() },
                 value = stringResource(
-                    if (state.hasCredential) R.string.settings_key_ready else R.string.settings_key_missing,
+                    if (settingsState.hasCredential) R.string.settings_key_ready else R.string.settings_key_missing,
                 ),
                 onClick = { opened = opened.toggle(SettingsItem.Channel) },
             )
             if (opened == SettingsItem.Channel) {
                 CellDivider()
                 ConfigPanel(
-                    state = state,
-                    onSelectProvider = viewModel::selectProvider,
-                    onModelChange = viewModel::updateModelId,
-                    onSaveCredential = viewModel::saveCredential,
-                    onClearCredential = viewModel::clearCredential,
+                    state = settingsState,
+                    onSelectProvider = settingsViewModel::selectProvider,
+                    onModelChange = settingsViewModel::updateModelId,
+                    onSaveCredential = settingsViewModel::saveCredential,
+                    onClearCredential = settingsViewModel::clearCredential,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -96,7 +103,7 @@ fun SettingsScreen(viewModel: ChatViewModel) {
             SettingsCell(
                 title = stringResource(R.string.preset_title),
                 subtitle = stringResource(
-                    if (state.narrativePresetIsDefault) {
+                    if (settingsState.narrativePresetIsDefault) {
                         R.string.preset_state_default
                     } else {
                         R.string.preset_state_custom
@@ -107,12 +114,12 @@ fun SettingsScreen(viewModel: ChatViewModel) {
             if (opened == SettingsItem.Preset) {
                 CellDivider()
                 NarrativePresetSection(
-                    text = state.narrativePreset,
-                    enabled = state.narrativePresetEnabled,
-                    isDefault = state.narrativePresetIsDefault,
-                    onEnabledChange = viewModel::setNarrativePresetEnabled,
-                    onSave = viewModel::updateNarrativePreset,
-                    onReset = viewModel::resetNarrativePreset,
+                    text = settingsState.narrativePreset,
+                    enabled = settingsState.narrativePresetEnabled,
+                    isDefault = settingsState.narrativePresetIsDefault,
+                    onEnabledChange = settingsViewModel::setNarrativePresetEnabled,
+                    onSave = settingsViewModel::updateNarrativePreset,
+                    onReset = settingsViewModel::resetNarrativePreset,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -159,11 +166,11 @@ fun SettingsScreen(viewModel: ChatViewModel) {
             if (opened == SettingsItem.Backup) {
                 CellDivider()
                 BackupSection(
-                    notice = state.backupNotice,
-                    onExport = viewModel::exportBackup,
-                    onImport = viewModel::importBackup,
-                    onUnreadable = viewModel::reportBackupUnreadable,
-                    onDismissNotice = viewModel::dismissBackupNotice,
+                    notice = backupState.notice,
+                    onExport = backupViewModel::exportBackup,
+                    onImport = backupViewModel::importBackup,
+                    onUnreadable = backupViewModel::reportBackupUnreadable,
+                    onDismissNotice = backupViewModel::dismissBackupNotice,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
@@ -173,14 +180,14 @@ fun SettingsScreen(viewModel: ChatViewModel) {
         SettingsGroup(stringResource(R.string.settings_group_look)) {
             SettingsCell(
                 title = stringResource(R.string.settings_theme),
-                subtitle = stringResource(themeLabel(state.themeMode)),
+                subtitle = stringResource(themeLabel(settingsState.themeMode)),
                 onClick = { opened = opened.toggle(SettingsItem.Theme) },
             )
             if (opened == SettingsItem.Theme) {
                 CellDivider()
                 ThemePicker(
-                    current = state.themeMode,
-                    onPick = viewModel::setThemeMode,
+                    current = settingsState.themeMode,
+                    onPick = settingsViewModel::setThemeMode,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }

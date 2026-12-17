@@ -11,14 +11,17 @@ import com.mirage.engine.store.ChatStore
 import com.mirage.engine.store.createRoomChatStore
 import com.mirage.android.config.AppSwitches
 import com.mirage.android.data.SelectionStore
+import com.mirage.android.data.AppSettingsRepository
+import com.mirage.android.data.CardLibraryRepository
 import com.mirage.android.data.StoryResourceStore
+import com.mirage.android.data.StoryResourcesRepository
 import com.mirage.android.data.ImageStore
 
 /**
  * 把各个组件装配起来。
  *
- * 现在用手写装配而不是引入依赖注入框架：当前只有一个界面、两个对象，
- * 框架带来的配置量比它省下的还多，而且多一层间接会让「这个对象到底是怎么来的」
+ * 现在用手写装配而不是引入依赖注入框架：每个被共享的对象都在这里直接创建，
+ * 不需要再翻一层配置才能知道「这个对象到底是怎么来的」
  * 变得不直观。在结构还没稳定的阶段，直观比省代码重要。
  * 等界面和依赖多起来再换，调用方不受影响。
  *
@@ -28,10 +31,16 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
 
     /** 记住上次选过的接入点与模型名。非机密，不走加密通道。 */
     val selectionStore: SelectionStore = SelectionStore(context)
-    val storyResourceStore = StoryResourceStore(context)
+    private val storyResourceStore = StoryResourceStore(context)
+
+    /** 公共资源库的唯一共享状态。角色页编辑和聊天页开新局都走这里。 */
+    val storyResources = StoryResourcesRepository(storyResourceStore)
 
     /** 凭据存放。交给系统密钥库保护，我们自己拿不到密钥材料。 */
     val credentialStore: CredentialStore = AndroidKeystoreCredentialStore(context)
+
+    /** 全局模型、叙事与主题设置的唯一共享状态。 */
+    val appSettings = AppSettingsRepository(selectionStore, credentialStore)
 
     /**
      * 对话客户端。
@@ -65,4 +74,7 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
 
     /** 存档读写。角色卡、对话记录、状态栏变化都从这里进出数据库。 */
     val chatStore: ChatStore = createRoomChatStore(context)
+
+    /** 角色库的唯一共享刷新入口，角色编辑和会话卡同步都发布到这里。 */
+    val cardLibrary = CardLibraryRepository(chatStore)
 }

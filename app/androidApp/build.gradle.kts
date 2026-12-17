@@ -75,4 +75,6 @@ dependencies {
 
     implementation(libs.koin.android)
     implementation(libs.koin.compose)
+
+    testImplementation(kotlin("test"))
 }

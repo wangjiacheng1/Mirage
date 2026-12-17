@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import com.mirage.android.R
-import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.ui.theme.MirageColors
 import com.mirage.engine.card.CardCreation
 import com.mirage.engine.card.CardExtras
@@ -56,8 +55,8 @@ private enum class CreationPage { Start, Interview, Copy, Edit }
 
 /** 从选择创建方式到确认入库，全程不切换正在玩的故事。 */
 @Composable
-fun CreateCharacterFlow(viewModel: ChatViewModel, onClose: () -> Unit) {
-    val state by viewModel.state.collectAsState()
+fun CreateCharacterFlow(viewModel: CharacterViewModel, onClose: () -> Unit) {
+    val cards by viewModel.cards.collectAsState()
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(CreationPage.Start) }
     var editSource by remember { mutableStateOf(CreationPage.Start) }
@@ -191,13 +190,13 @@ fun CreateCharacterFlow(viewModel: ChatViewModel, onClose: () -> Unit) {
         )
         CreationPage.Copy -> {
             val copySuffix = stringResource(R.string.card_create_copy_name)
-            CopyCardPicker(state.cards, error, onBack = { error = null; page = CreationPage.Start }) { source ->
+            CopyCardPicker(cards, error, onBack = { error = null; page = CreationPage.Start }) { source ->
                 val original = (CharacterCardParser.parse(source.rawJson) as? CardParseResult.Success)?.card
                 if (original == null) {
                     error = R.string.card_create_invalid
                 } else {
                     val base = original.name + copySuffix
-                    val taken = state.cards.map { it.name }.toSet()
+                    val taken = cards.map { it.name }.toSet()
                     val name = if (base !in taken) base else generateSequence(2) { it + 1 }
                         .map { "$base $it" }.first { it !in taken }
                     openEditor(CardCreation.copyDraft(original, name), CreationPage.Copy, viewModel.readHudOrder(source.id))

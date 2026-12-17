@@ -30,7 +30,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.mirage.android.R
-import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.ui.theme.MirageColors
 import com.mirage.engine.prompt.SharedNarrativePreset
 import com.mirage.engine.prompt.SharedWorldBook
@@ -43,7 +42,7 @@ import java.util.UUID
 @Composable
 internal fun StoryResourceLibraryDialog(
     library: StoryResourceLibrary,
-    viewModel: ChatViewModel,
+    viewModel: StoryResourcesViewModel,
     onClose: () -> Unit,
 ) {
     var book by remember { mutableStateOf<SharedWorldBook?>(null) }

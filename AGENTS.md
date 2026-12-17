@@ -75,6 +75,9 @@ Kotlin Multiplatform · Compose(Android)· **Ktor Client**(非 OkHttp)· **Koin*
 | UI 批次 3 设置页 | ✅ 完成:分组 Cell 列表(模型与叙事/记忆/数据/关于),同时只展开一项 |
 | UI 批次 4 角色页 | ✅ 完成:卡库(Room v5,表 `cards`) + 2 列网格 + 点卡开新局 |
 | UI 批次 5 故事页 | ✅ 完成:存档从设置页挪到「故事」；聊天与本局设置独立全屏，不显示底部 Tab，系统返回逐层回退 |
+| 架构解耦批次 1 | ✅ 完成：`AppNavigationState` 统一纯 Kotlin 导航状态，8 条 JVM 回归；单 Activity 与聊天业务不变 |
+| 架构解耦批次 2 | ✅ 完成：`BackupViewModel` 独立；公共资源由容器共享 `StoryResourcesRepository` + 独立 ViewModel，开局与删卡共用同一状态；本地测试累计 15 条 |
+| 架构解耦批次 3 | ✅ 完成：`AppSettingsRepository` + `SettingsViewModel`、`CardLibraryRepository` + `CharacterViewModel` 拆出；聊天剩当前会话与生成链路；18 条本地测试及指定真机路径通过 |
 | 背景与毛玻璃 | ✅ `AmbientBackground` 画五团色晕;`GlassCard` 支持真模糊(**内部重画背景再糊**),开关 `AppSwitches.USE_REAL_BLUR` |
 
 已落地:`shared/engine/{llm,llm.sse,net,credential,chat,state,settlement,card,prompt,history,store}`

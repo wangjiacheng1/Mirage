@@ -32,37 +32,20 @@ import androidx.compose.ui.unit.dp
 import com.mirage.android.page.character.CardEditScreen
 import com.mirage.android.page.character.CharacterScreen
 import com.mirage.android.page.character.CreateCharacterFlow
+import com.mirage.android.page.character.StoryResourcesViewModel
+import com.mirage.android.page.character.CharacterViewModel
 import com.mirage.android.page.story.StoryScreen
 import com.mirage.android.page.chat.ChatScreen
 import com.mirage.android.page.chat.ChatSettingsScreen
 import com.mirage.android.page.chat.ChatViewModel
+import com.mirage.android.page.chat.BackupViewModel
 import com.mirage.android.R
 import com.mirage.android.ui.theme.MirageColors
 import com.mirage.android.page.settings.SettingsScreen
+import com.mirage.android.page.settings.SettingsViewModel
 import com.mirage.engine.card.CardExtras
 import com.mirage.engine.card.CardParseResult
 import com.mirage.engine.card.CharacterCardParser
-
-/** 底部三个页签。 */
-enum class MainTab {
-    /** 故事：全部存档。点某一局后进入独立的全屏聊天页。 */
-    Story,
-
-    /** 角色：角色卡导入、查看、改写。 */
-    Character,
-
-    /** 我的：接入点与密钥、备份、压缩、叙事要求。 */
-    Settings,
-}
-
-/** 全屏聊天流程里现在显示哪一页。 */
-private enum class ChatLayer {
-    /** 聊天：正文、状态栏、输入框。 */
-    Chat,
-
-    /** 本局设置。从聊天页右上角进来，返回时回到聊天。 */
-    Settings,
-}
 
 /**
  * App 的主框架：底部三个页签 + 当前页签的内容。
@@ -77,73 +60,66 @@ private enum class ChatLayer {
  *
  * ## 为什么页签状态放在这里
  *
- * 切页签不该影响正在进行的生成，所以三个页签共用同一个 ViewModel，
- * 只是显示不同的部分。换页签只是换显示，不碰任何正在跑的任务。
+ * 各功能的状态持有者都由同一个 Activity 提供，切页签只是换显示，不结束聊天任务。
+ * 这里只负责页面组合和少量开局回调；模型、角色、资源、备份各有自己的状态入口。
  */
 @Composable
-fun MainTabs(viewModel: ChatViewModel) {
+fun MainTabs(
+    viewModel: ChatViewModel,
+    backupViewModel: BackupViewModel,
+    storyResourcesViewModel: StoryResourcesViewModel,
+    settingsViewModel: SettingsViewModel,
+    characterViewModel: CharacterViewModel,
+) {
     val state by viewModel.state.collectAsState()
-    var tab by remember { mutableStateOf(MainTab.Story) }
+    val settingsState by settingsViewModel.state.collectAsState()
+    val cards by characterViewModel.cards.collectAsState()
+    // 所有页面位置和跳转规则集中在一个纯 Kotlin 状态里，界面只负责把它画出来。
+    var navigation by remember { mutableStateOf(AppNavigationState()) }
 
-    /**
-     * 全屏聊天流程当前停在哪一页；为 null 时显示底部三个主 Tab。
-     *
-     * 聊天和本局设置放在主 Tab 容器外面，所以这两页都不会显示底部导航。
-     * 原先选中的主 Tab 保持不变，退出聊天后仍回到进来之前的那一页。
-     */
-    var chatLayer by remember { mutableStateOf<ChatLayer?>(null) }
-
-    /**
-     * 「角色」页签里正在编辑哪张卡。为 null 表示停在卡片网格那一层。
-     *
-     * 存卡编号而不是整张卡：卡被改过之后，界面状态里那份会更新，
-     * 存着旧对象的话编辑页里显示的还是改之前的内容。
-     */
-    var editingCardId by remember { mutableStateOf<Long?>(null) }
-    var creatingCard by remember { mutableStateOf(false) }
-
-    val currentChatLayer = chatLayer
-    if (currentChatLayer != null) {
-        // 全屏流程内的系统返回与顶栏返回走同一条层级：设置 → 聊天 → 进入前的页面。
-        BackHandler {
-            chatLayer = if (currentChatLayer == ChatLayer.Settings) ChatLayer.Chat else null
+    val currentPage = navigation.fullScreen
+    if (currentPage != null) {
+        if (currentPage == FullScreenPage.Chat || currentPage == FullScreenPage.ChatSettings) {
+            // 系统返回与聊天页、本局设置的顶栏返回共用同一条规则。
+            BackHandler { navigation = navigation.backFromChat() }
         }
-        when (currentChatLayer) {
-            ChatLayer.Chat -> ChatScreen(
+        when (currentPage) {
+            FullScreenPage.Chat -> ChatScreen(
                 viewModel = viewModel,
-                onBack = { chatLayer = null },
-                onSettings = { chatLayer = ChatLayer.Settings },
+                configIssue = settingsState.issue,
+                onBack = { navigation = navigation.backFromChat() },
+                onSettings = { navigation = navigation.openChatSettings() },
             )
 
-            ChatLayer.Settings -> ChatSettingsScreen(
+            FullScreenPage.ChatSettings -> ChatSettingsScreen(
                 viewModel = viewModel,
-                onBack = { chatLayer = ChatLayer.Chat },
+                onBack = { navigation = navigation.backFromChat() },
+            )
+
+            FullScreenPage.CreateCharacter -> CreateCharacterFlow(
+                viewModel = characterViewModel,
+                onClose = { navigation = navigation.closeCreateCharacter() },
             )
         }
-        return
-    }
-
-    if (creatingCard) {
-        CreateCharacterFlow(viewModel, onClose = { creatingCard = false })
         return
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-            when (tab) {
+            when (navigation.tab) {
                 MainTab.Story -> StoryScreen(
                     viewModel = viewModel,
                     onOpenSession = { sessionId ->
                         viewModel.openSession(sessionId)
-                        chatLayer = ChatLayer.Chat
+                        navigation = navigation.openChat()
                     },
                     // 新建：跳去角色库挑一张卡。那才是「选谁陪我玩」的地方，
                     // 在这里再摆一个选卡列表只会把同一件事做两遍
-                    onNewStory = { tab = MainTab.Character },
+                    onNewStory = { navigation = navigation.selectTab(MainTab.Character) },
                 )
 
                 MainTab.Character -> {
-                    val editing = editingCardId?.let { id -> state.cards.firstOrNull { it.id == id } }
+                    val editing = navigation.editingCardId?.let { id -> cards.firstOrNull { it.id == id } }
                     // 认卡原文做缓存键：正文在流式输出时这里每来一个字就重组一次，
                     // 不缓存的话整张卡会被反复解析
                     val parsed = remember(editing?.rawJson) {
@@ -155,29 +131,48 @@ fun MainTabs(viewModel: ChatViewModel) {
                         CardEditScreen(
                             card = parsed.card,
                             onSave = { edits, stateFields ->
-                                viewModel.editCard(editing.id, edits, stateFields)
+                                characterViewModel.editCard(editing.id, edits, stateFields)
                             },
-                            onBack = { editingCardId = null },
+                            onBack = { navigation = navigation.closeCardEditor() },
                             onSaveOrder = { order -> viewModel.saveHudOrder(editing.id, order) },
                             savedOrder = viewModel.readHudOrder(editing.id),
                             avatar = CardExtras.avatarOf(parsed.card),
-                            onChangeAvatar = { name -> viewModel.changeAvatar(editing.id, name) },
+                            onChangeAvatar = { name ->
+                                characterViewModel.changeAvatar(editing.id, name) { avatar ->
+                                    viewModel.updateActiveAvatar(editing.id, avatar)
+                                }
+                            },
                         )
                     } else {
                         CharacterScreen(
-                            viewModel = viewModel,
-                            onEditCard = { editingCardId = it.id },
-                            onCreateCard = { creatingCard = true },
-                            onStartChat = { chatLayer = ChatLayer.Chat },
+                            viewModel = characterViewModel,
+                            storyResourcesViewModel = storyResourcesViewModel,
+                            currentCardName = state.cardSummary?.name,
+                            onStartCard = { cardId, onStarted, onFailure ->
+                                viewModel.startWithCard(cardId, onStarted, onFailure)
+                            },
+                            onImportCard = { text ->
+                                viewModel.importCard(text, characterViewModel::reportCardImportFailure)
+                            },
+                            onEditCard = { navigation = navigation.openCardEditor(it.id) },
+                            onCreateCard = { navigation = navigation.openCreateCharacter() },
+                            onStartChat = { navigation = navigation.openChat() },
                         )
                     }
                 }
 
-                MainTab.Settings -> SettingsScreen(viewModel)
+                MainTab.Settings -> SettingsScreen(
+                    viewModel = viewModel,
+                    settingsViewModel = settingsViewModel,
+                    backupViewModel = backupViewModel,
+                )
             }
         }
 
-        BottomBar(current = tab, onSelect = { tab = it })
+        BottomBar(
+            current = navigation.tab,
+            onSelect = { navigation = navigation.selectTab(it) },
+        )
     }
 }
 

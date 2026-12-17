@@ -9,15 +9,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mirage.android.page.chat.BackupViewModel
 import com.mirage.android.page.chat.ChatViewModel
+import com.mirage.android.page.character.StoryResourcesViewModel
+import com.mirage.android.page.character.CharacterViewModel
+import com.mirage.android.page.settings.SettingsViewModel
 import com.mirage.android.ui.theme.AmbientBackground
 import com.mirage.android.ui.theme.MirageTheme
 
 /**
  * 唯一的界面宿主。
  *
- * 页面切换由底部三个页签负责（见 `MainTabs`），所以这里不引入导航组件 ——
- * 页签之间是平级关系，没有返回栈，多一套导航规则纯属负担。
+ * 页面位置统一由 `AppNavigationState` 记录，`MainTabs` 负责把当前页面画出来。
+ * 现在只有主 Tab、聊天流程和少量角色页面，直接列清页面类型比再引入一套导航组件直观。
  */
 class MainActivity : ComponentActivity() {
 
@@ -36,17 +40,35 @@ class MainActivity : ComponentActivity() {
         val container = (application as MirageApp).container
 
         setContent {
-            // 状态持有者交给宿主管理，这样旋转屏幕时进行中的请求不会被打断。
+            // 各个功能的状态持有者交给宿主管理，旋转屏幕时不会重建它们。
             // 提到主题外面是为了读到「用哪套配色」—— 那是界面状态的一部分
             val chatViewModel: ChatViewModel = viewModel(
                 factory = ChatViewModel.Factory(container),
             )
-            val state by chatViewModel.state.collectAsState()
+            val settingsViewModel: SettingsViewModel = viewModel(
+                factory = SettingsViewModel.Factory(container, chatViewModel::refreshContextUsage),
+            )
+            val backupViewModel: BackupViewModel = viewModel(
+                factory = BackupViewModel.Factory(container, onImported = chatViewModel::refreshStories),
+            )
+            val characterViewModel: CharacterViewModel = viewModel(
+                factory = CharacterViewModel.Factory(container),
+            )
+            val storyResourcesViewModel: StoryResourcesViewModel = viewModel(
+                factory = StoryResourcesViewModel.Factory(container),
+            )
+            val settingsState by settingsViewModel.state.collectAsState()
 
-            MirageTheme(mode = state.themeMode) {
+            MirageTheme(mode = settingsState.themeMode) {
                 // 背景画在最底下，上面的卡片都是半透明的，会把它透出来
                 AmbientBackground {
-                    MainTabs(viewModel = chatViewModel)
+                    MainTabs(
+                        viewModel = chatViewModel,
+                        backupViewModel = backupViewModel,
+                        settingsViewModel = settingsViewModel,
+                        characterViewModel = characterViewModel,
+                        storyResourcesViewModel = storyResourcesViewModel,
+                    )
                 }
             }
         }
