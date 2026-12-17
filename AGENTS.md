@@ -78,6 +78,8 @@ Kotlin Multiplatform · Compose(Android)· **Ktor Client**(非 OkHttp)· **Koin*
 | 架构解耦批次 1 | ✅ 完成：`AppNavigationState` 统一纯 Kotlin 导航状态，8 条 JVM 回归；单 Activity 与聊天业务不变 |
 | 架构解耦批次 2 | ✅ 完成：`BackupViewModel` 独立；公共资源由容器共享 `StoryResourcesRepository` + 独立 ViewModel，开局与删卡共用同一状态；本地测试累计 15 条 |
 | 架构解耦批次 3 | ✅ 完成：`AppSettingsRepository` + `SettingsViewModel`、`CardLibraryRepository` + `CharacterViewModel` 拆出；聊天剩当前会话与生成链路；18 条本地测试及指定真机路径通过 |
+| 架构解耦批次 4 | ✅ 完成：故事目录由共享 `StoryCatalogRepository` + `StoryViewModel` 持有，聊天留当前会话；本地回归累计 20 条，强制全量编译通过，故事入口经用户真机确认 |
+| 架构解耦批次 5 | 🟡 代码完成：`rememberSaveable` 保存导航位置；备份/卡库跨模块集成回归新增，Android 本地测试累计 27 条全绿。真机旋转待验（当前无已连接设备） |
 | 背景与毛玻璃 | ✅ `AmbientBackground` 画五团色晕;`GlassCard` 支持真模糊(**内部重画背景再糊**),开关 `AppSwitches.USE_REAL_BLUR` |
 
 已落地:`shared/engine/{llm,llm.sse,net,credential,chat,state,settlement,card,prompt,history,store}`

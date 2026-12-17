@@ -1,5 +1,8 @@
 package com.mirage.android.app
 
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.listSaver
+
 /** 底部三个页签。 */
 enum class MainTab {
     /** 故事：全部存档。点某一局后进入独立的全屏聊天页。 */
@@ -80,5 +83,42 @@ data class AppNavigationState(
         FullScreenPage.ChatSettings -> copy(fullScreen = FullScreenPage.Chat)
         FullScreenPage.Chat -> copy(fullScreen = null)
         else -> this
+    }
+
+    /** 将页面位置转成 Bundle 能保存的字符串和数字，旋转屏幕后按原位置恢复。 */
+    companion object {
+        private const val NO_PAGE = ""
+        private const val CHAT_PAGE = "chat"
+        private const val CHAT_SETTINGS_PAGE = "chat_settings"
+        private const val CREATE_CHARACTER_PAGE = "create_character"
+        private const val NO_CARD = -1L
+
+        val Saver: Saver<AppNavigationState, Any> = listSaver<AppNavigationState, Any>(
+            save = { state ->
+                listOf(
+                    state.tab.name,
+                    when (state.fullScreen) {
+                        FullScreenPage.Chat -> CHAT_PAGE
+                        FullScreenPage.ChatSettings -> CHAT_SETTINGS_PAGE
+                        FullScreenPage.CreateCharacter -> CREATE_CHARACTER_PAGE
+                        null -> NO_PAGE
+                    },
+                    state.editingCardId ?: NO_CARD,
+                )
+            },
+            restore = { saved ->
+                AppNavigationState(
+                    tab = MainTab.entries.firstOrNull { it.name == saved.getOrNull(0) }
+                        ?: MainTab.Story,
+                    fullScreen = when (saved.getOrNull(1)) {
+                        CHAT_PAGE -> FullScreenPage.Chat
+                        CHAT_SETTINGS_PAGE -> FullScreenPage.ChatSettings
+                        CREATE_CHARACTER_PAGE -> FullScreenPage.CreateCharacter
+                        else -> null
+                    },
+                    editingCardId = (saved.getOrNull(2) as? Long)?.takeIf { it > 0L },
+                )
+            },
+        )
     }
 }

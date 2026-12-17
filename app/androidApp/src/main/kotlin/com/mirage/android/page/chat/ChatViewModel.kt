@@ -61,7 +61,6 @@ import com.mirage.engine.store.ReceiptJson
 import com.mirage.engine.store.StoredCard
 import com.mirage.engine.store.StoredReceipt
 import com.mirage.engine.store.SessionRecord
-import com.mirage.engine.store.SessionSummary
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -74,6 +73,7 @@ import com.mirage.android.config.PlaceholderStateProfile
 import com.mirage.android.data.SelectionStore
 import com.mirage.android.data.AppSettingsRepository
 import com.mirage.android.data.CardLibraryRepository
+import com.mirage.android.data.StoryCatalogRepository
 import com.mirage.android.data.ConfigIssue
 import com.mirage.android.data.StoryResourcesRepository
 import com.mirage.android.data.ImageStore
@@ -251,10 +251,10 @@ data class ChatUiState(
     val card: CharacterCard? = null,
 
 
-    /** 全部存档，最近玩过的排在前面。 */
-    val sessions: List<SessionSummary> = emptyList(),
     /** 当前打开的是哪一局。 */
     val currentSessionId: Long? = null,
+    /** 当前这一局的标题，只给聊天顶栏。完整目录交给故事列表仓库。 */
+    val currentSessionTitle: String? = null,
     /**
      * 从存档里读回来的结算回执，按轮次索引。
      *
@@ -336,10 +336,6 @@ data class ChatUiState(
         } else {
             transcript.count { it.turn != null && it.turn <= compactedUpToTurn }
         }
-
-    /** 当前这一局的名字。没有存档时为 null。 */
-    val currentSessionTitle: String?
-        get() = sessions.firstOrNull { it.id == currentSessionId }?.title
 
     /**
      * 状态栏上「重新结算」该算哪一轮。
@@ -423,6 +419,7 @@ class ChatViewModel(
     private val selectionStore: SelectionStore,
     private val appSettings: AppSettingsRepository,
     private val cardLibrary: CardLibraryRepository,
+    private val storyCatalog: StoryCatalogRepository,
     private val storyResources: StoryResourcesRepository,
     private val settlementCoordinator: SettlementCoordinator,
     private val summaryCoordinator: SummaryCoordinator,
@@ -1480,12 +1477,15 @@ class ChatViewModel(
         val current = sessionId?.let { chatStore.loadSession(it) }
         _state.update {
             it.copy(
-                sessions = sessions,
                 currentSessionId = sessionId,
+                currentSessionTitle = sessions.firstOrNull { it.id == sessionId }?.title,
                 currentCardId = current?.cardId ?: it.currentCardId,
                 currentCardRevision = current?.cardRevision ?: it.currentCardRevision,
             )
         }
+        // 目录和当前会话的内部状态分开发布；切档、删档、备份之后都经过这里。
+        storyCatalog.replace(sessions)
+        // 目录和当前会话的内部状态分开发布；切档、删档、备份之后都经过这里。
     }
 
     /**
@@ -1948,6 +1948,7 @@ class ChatViewModel(
             selectionStore = container.selectionStore,
             appSettings = container.appSettings,
             cardLibrary = container.cardLibrary,
+            storyCatalog = container.storyCatalog,
             storyResources = container.storyResources,
             settlementCoordinator = container.settlementCoordinator,
             summaryCoordinator = container.summaryCoordinator,

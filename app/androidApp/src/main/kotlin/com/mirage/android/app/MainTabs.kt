@@ -23,6 +23,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +36,7 @@ import com.mirage.android.page.character.CreateCharacterFlow
 import com.mirage.android.page.character.StoryResourcesViewModel
 import com.mirage.android.page.character.CharacterViewModel
 import com.mirage.android.page.story.StoryScreen
+import com.mirage.android.page.story.StoryViewModel
 import com.mirage.android.page.chat.ChatScreen
 import com.mirage.android.page.chat.ChatSettingsScreen
 import com.mirage.android.page.chat.ChatViewModel
@@ -70,12 +72,15 @@ fun MainTabs(
     storyResourcesViewModel: StoryResourcesViewModel,
     settingsViewModel: SettingsViewModel,
     characterViewModel: CharacterViewModel,
+    storyViewModel: StoryViewModel,
 ) {
     val state by viewModel.state.collectAsState()
     val settingsState by settingsViewModel.state.collectAsState()
     val cards by characterViewModel.cards.collectAsState()
     // 所有页面位置和跳转规则集中在一个纯 Kotlin 状态里，界面只负责把它画出来。
-    var navigation by remember { mutableStateOf(AppNavigationState()) }
+    var navigation by rememberSaveable(stateSaver = AppNavigationState.Saver) {
+        mutableStateOf(AppNavigationState())
+    }
 
     val currentPage = navigation.fullScreen
     if (currentPage != null) {
@@ -108,7 +113,9 @@ fun MainTabs(
         Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
             when (navigation.tab) {
                 MainTab.Story -> StoryScreen(
-                    viewModel = viewModel,
+                    viewModel = storyViewModel,
+                    currentSessionId = state.currentSessionId,
+                    onDeleteSession = viewModel::deleteSession,
                     onOpenSession = { sessionId ->
                         viewModel.openSession(sessionId)
                         navigation = navigation.openChat()

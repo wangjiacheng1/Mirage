@@ -35,11 +35,37 @@ data class BackupUiState(
     val notice: BackupNotice? = null,
 )
 
+/** 导出执行结果，文本交给系统文件选择器写盘。 */
+internal data class BackupExport(val text: String, val sessionCount: Int)
+
+/** 导入执行结果。真正的文件解码与写库仍由 BackupService 负责。 */
+internal sealed interface BackupImportOutcome {
+    data class Success(val summary: BackupImportSummary) : BackupImportOutcome
+    data class Failure(val code: BackupReadFailure?) : BackupImportOutcome
+}
+
 /** 备份导入导出的状态持有者。 */
-class BackupViewModel(
-    private val chatStore: ChatStore,
+class BackupViewModel internal constructor(
+    private val exportOperation: suspend () -> BackupExport,
+    private val importOperation: suspend (String) -> BackupImportOutcome,
     private val onImported: suspend () -> Unit,
 ) : ViewModel() {
+
+    constructor(chatStore: ChatStore, onImported: suspend () -> Unit) : this(
+        exportOperation = {
+            val document = BackupService.export(chatStore, System.currentTimeMillis())
+            BackupExport(BackupService.encode(document), document.sessions.size)
+        },
+        importOperation = { text ->
+            when (val result = BackupService.decode(text)) {
+                is BackupReadResult.Failure -> BackupImportOutcome.Failure(result.code)
+                is BackupReadResult.Success -> BackupImportOutcome.Success(
+                    BackupService.import(chatStore, result.document),
+                )
+            }
+        },
+        onImported = onImported,
+    )
 
     private val _state = MutableStateFlow(BackupUiState())
     val state: StateFlow<BackupUiState> = _state.asStateFlow()
@@ -52,32 +78,30 @@ class BackupViewModel(
      */
     fun exportBackup(onReady: (String) -> Unit) {
         viewModelScope.launch {
-            val document = BackupService.export(chatStore, System.currentTimeMillis())
-            val text = BackupService.encode(document)
+            val exported = exportOperation()
             _state.update {
                 it.copy(
                     notice = BackupNotice.Exported(
-                        sessionCount = document.sessions.size,
-                        byteCount = text.length,
+                        sessionCount = exported.sessionCount,
+                        byteCount = exported.text.length,
                     ),
                 )
             }
-            onReady(text)
+            onReady(exported.text)
         }
     }
 
     /** 读一份备份文件，把里面的存档加进来。 */
     fun importBackup(text: String) {
         viewModelScope.launch {
-            when (val result = BackupService.decode(text)) {
-                is BackupReadResult.Failure ->
+            when (val result = importOperation(text)) {
+                is BackupImportOutcome.Failure ->
                     _state.update { it.copy(notice = BackupNotice.Failed(result.code)) }
 
-                is BackupReadResult.Success -> {
-                    val summary = BackupService.import(chatStore, result.document)
+                is BackupImportOutcome.Success -> {
                     // 数据已经进库，由 App 根节点让故事列表重新读取，不让两个 ViewModel 互相持有。
                     onImported()
-                    _state.update { it.copy(notice = BackupNotice.Imported(summary)) }
+                    _state.update { it.copy(notice = BackupNotice.Imported(result.summary)) }
                 }
             }
         }

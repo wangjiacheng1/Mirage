@@ -77,4 +77,5 @@ dependencies {
     implementation(libs.koin.compose)
 
     testImplementation(kotlin("test"))
+    testImplementation(libs.kotlinx.coroutines.test)
 }

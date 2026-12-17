@@ -13,6 +13,7 @@ import com.mirage.android.page.chat.BackupViewModel
 import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.page.character.StoryResourcesViewModel
 import com.mirage.android.page.character.CharacterViewModel
+import com.mirage.android.page.story.StoryViewModel
 import com.mirage.android.page.settings.SettingsViewModel
 import com.mirage.android.ui.theme.AmbientBackground
 import com.mirage.android.ui.theme.MirageTheme
@@ -54,6 +55,9 @@ class MainActivity : ComponentActivity() {
             val characterViewModel: CharacterViewModel = viewModel(
                 factory = CharacterViewModel.Factory(container),
             )
+            val storyViewModel: StoryViewModel = viewModel(
+                factory = StoryViewModel.Factory(container),
+            )
             val storyResourcesViewModel: StoryResourcesViewModel = viewModel(
                 factory = StoryResourcesViewModel.Factory(container),
             )
@@ -67,6 +71,7 @@ class MainActivity : ComponentActivity() {
                         backupViewModel = backupViewModel,
                         settingsViewModel = settingsViewModel,
                         characterViewModel = characterViewModel,
+                        storyViewModel = storyViewModel,
                         storyResourcesViewModel = storyResourcesViewModel,
                     )
                 }

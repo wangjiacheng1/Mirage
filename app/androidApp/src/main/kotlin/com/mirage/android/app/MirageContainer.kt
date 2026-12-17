@@ -13,6 +13,7 @@ import com.mirage.android.config.AppSwitches
 import com.mirage.android.data.SelectionStore
 import com.mirage.android.data.AppSettingsRepository
 import com.mirage.android.data.CardLibraryRepository
+import com.mirage.android.data.StoryCatalogRepository
 import com.mirage.android.data.StoryResourceStore
 import com.mirage.android.data.StoryResourcesRepository
 import com.mirage.android.data.ImageStore
@@ -77,4 +78,7 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
 
     /** 角色库的唯一共享刷新入口，角色编辑和会话卡同步都发布到这里。 */
     val cardLibrary = CardLibraryRepository(chatStore)
+
+    /** 给故事页发布的目录列表，不持有当前会话的内部状态。 */
+    val storyCatalog = StoryCatalogRepository()
 }

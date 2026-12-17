@@ -43,7 +43,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mirage.android.R
-import com.mirage.android.page.chat.ChatViewModel
 import com.mirage.android.ui.GlassCard
 import com.mirage.android.ui.theme.MirageColors
 import com.mirage.engine.store.SessionSummary
@@ -63,11 +62,13 @@ import java.util.Locale
  */
 @Composable
 fun StoryScreen(
-    viewModel: ChatViewModel,
+    viewModel: StoryViewModel,
+    currentSessionId: Long?,
     onOpenSession: (Long) -> Unit,
+    onDeleteSession: (Long) -> Unit,
     onNewStory: () -> Unit,
 ) {
-    val state by viewModel.state.collectAsState()
+    val sessions by viewModel.sessions.collectAsState()
 
     var pendingDelete by remember { mutableStateOf<SessionSummary?>(null) }
     var query by remember { mutableStateOf("") }
@@ -75,10 +76,10 @@ fun StoryScreen(
     // 按标题和角色名过滤。空查询就当没过滤
     val keyword = query.trim()
     val visible = if (keyword.isEmpty()) {
-        state.sessions
+        sessions
     } else {
         // 存档标题开局时就是卡名，所以搜标题等于同时搜角色名
-        state.sessions.filter { it.title.contains(keyword, ignoreCase = true) }
+        sessions.filter { it.title.contains(keyword, ignoreCase = true) }
     }
 
     val recent = visible.firstOrNull()
@@ -121,7 +122,7 @@ fun StoryScreen(
         Spacer(Modifier.height(14.dp))
 
         when {
-            state.sessions.isEmpty() -> EmptyStories()
+            sessions.isEmpty() -> EmptyStories()
             // 有存档但一条都没搜到 —— 这和「一个存档都没有」是两回事，
             // 提示混用的话用户会以为自己的存档没了
             visible.isEmpty() -> NoMatch()
@@ -147,7 +148,7 @@ fun StoryScreen(
                     items(others, key = { it.id }) { session ->
                         SessionRow(
                             session = session,
-                            current = session.id == state.currentSessionId,
+                            current = session.id == currentSessionId,
                             onOpen = { onOpenSession(session.id) },
                             onLongPressDelete = { pendingDelete = session },
                         )
@@ -164,7 +165,7 @@ fun StoryScreen(
             text = { Text(stringResource(R.string.session_delete_body, target.title)) },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.deleteSession(target.id)
+                    onDeleteSession(target.id)
                     pendingDelete = null
                 }) {
                     Text(stringResource(R.string.session_delete_confirm), color = MirageColors.Error)

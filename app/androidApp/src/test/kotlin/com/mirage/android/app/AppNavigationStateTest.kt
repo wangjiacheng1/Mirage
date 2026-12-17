@@ -1,11 +1,21 @@
 package com.mirage.android.app
 
 import kotlin.test.Test
+import androidx.compose.runtime.saveable.SaverScope
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** App 页面跳转和返回规则。 */
 class AppNavigationStateTest {
+
+    private val saverScope = object : SaverScope {
+        override fun canBeSaved(value: Any): Boolean = true
+    }
+
+    private fun roundTrip(state: AppNavigationState): AppNavigationState {
+        val saved = with(AppNavigationState.Saver) { saverScope.save(state) }
+        return AppNavigationState.Saver.restore(requireNotNull(saved))!!
+    }
 
     @Test
     fun `第一次打开显示故事 Tab`() {
@@ -86,5 +96,36 @@ class AppNavigationStateTest {
         val state = AppNavigationState(tab = MainTab.Settings)
 
         assertEquals(state, state.backFromChat())
+    }
+
+    @Test
+    fun `页面重建后恢复聊天设置与来源 Tab`() {
+        val before = AppNavigationState(
+            tab = MainTab.Character,
+            fullScreen = FullScreenPage.ChatSettings,
+            editingCardId = 42L,
+        )
+
+        assertEquals(before, roundTrip(before))
+    }
+
+    @Test
+    fun `页面重建后都能恢复三种全屏页`() {
+        val pages = listOf(
+            FullScreenPage.Chat,
+            FullScreenPage.ChatSettings,
+            FullScreenPage.CreateCharacter,
+        )
+
+        pages.forEach { page ->
+            assertEquals(page, roundTrip(AppNavigationState(fullScreen = page)).fullScreen)
+        }
+    }
+
+    @Test
+    fun `未知旧页面记录安全回到故事页`() {
+        val restored = AppNavigationState.Saver.restore(listOf("removed_tab", "removed_page", -1L))
+
+        assertEquals(AppNavigationState(), restored)
     }
 }
