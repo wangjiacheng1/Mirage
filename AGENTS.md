@@ -79,7 +79,10 @@ Kotlin Multiplatform · Compose(Android)· **Ktor Client**(非 OkHttp)· **Koin*
 | 架构解耦批次 2 | ✅ 完成：`BackupViewModel` 独立；公共资源由容器共享 `StoryResourcesRepository` + 独立 ViewModel，开局与删卡共用同一状态；本地测试累计 15 条 |
 | 架构解耦批次 3 | ✅ 完成：`AppSettingsRepository` + `SettingsViewModel`、`CardLibraryRepository` + `CharacterViewModel` 拆出；聊天剩当前会话与生成链路；18 条本地测试及指定真机路径通过 |
 | 架构解耦批次 4 | ✅ 完成：故事目录由共享 `StoryCatalogRepository` + `StoryViewModel` 持有，聊天留当前会话；本地回归累计 20 条，强制全量编译通过，故事入口经用户真机确认 |
-| 架构解耦批次 5 | 🟡 代码完成：`rememberSaveable` 保存导航位置；备份/卡库跨模块集成回归新增，Android 本地测试累计 27 条全绿。真机旋转待验（当前无已连接设备） |
+| 架构解耦批次 5 | ✅ 完成：`rememberSaveable` 保存导航位置；备份/卡库跨模块集成回归新增，Android 本地测试累计 27 条全绿，旋转已由用户验收 |
+| 模型目录拉取与选择 | 🟡 代码完成：`ModelCatalogClient` + 本地缓存 + 分组/收藏/搜索，手动输入兜底；共享回归 559 / Android 29 通过；真实供应商和真机待验 |
+| 故事存档长按删除 | 🟡 实现完成：RecentCard/SessionRow 用 combinedClickable，长按后二次确认，ChatViewModel.deleteSession 复用原清理顺序。Compose 三条交互用例待连接设备后运行 |
+| 存档标题改名 | 🟡 代码完成：设置页可修改当前存档标题；`ChatStore.renameSession` 只改 title，不改时间和剧情；两道本地回归通过，真机确认预填，保存联动待验 |
 | 背景与毛玻璃 | ✅ `AmbientBackground` 画五团色晕;`GlassCard` 支持真模糊(**内部重画背景再糊**),开关 `AppSwitches.USE_REAL_BLUR` |
 
 已落地:`shared/engine/{llm,llm.sse,net,credential,chat,state,settlement,card,prompt,history,store}`

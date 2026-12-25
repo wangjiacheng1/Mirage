@@ -4,7 +4,11 @@ import android.content.Context
 import com.mirage.engine.credential.AndroidKeystoreCredentialStore
 import com.mirage.engine.credential.CredentialStore
 import com.mirage.engine.llm.ChatCompletionClient
+import com.mirage.engine.llm.ModelCatalogClient
 import com.mirage.engine.net.createAndroidTransport
+import com.mirage.engine.net.createAndroidHttpClient
+import com.mirage.engine.net.androidTransportLog
+import com.mirage.engine.net.TransportLog
 import com.mirage.engine.settlement.SettlementCoordinator
 import com.mirage.engine.summary.SummaryCoordinator
 import com.mirage.engine.store.ChatStore
@@ -16,6 +20,7 @@ import com.mirage.android.data.CardLibraryRepository
 import com.mirage.android.data.StoryCatalogRepository
 import com.mirage.android.data.StoryResourceStore
 import com.mirage.android.data.StoryResourcesRepository
+import com.mirage.android.data.ModelCatalogStore
 import com.mirage.android.data.ImageStore
 
 /**
@@ -43,6 +48,20 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
     /** 全局模型、叙事与主题设置的唯一共享状态。 */
     val appSettings = AppSettingsRepository(selectionStore, credentialStore)
 
+    /** 普通 JSON 与流式生成共用一份连接池；两种响应解析各自独立。 */
+    private val httpClient = createAndroidHttpClient()
+
+    /** 主动拉取当前供应商的模型目录，只在用户打开或刷新选择器时调用。 */
+    val modelCatalogClient = ModelCatalogClient(
+        client = httpClient,
+        log = if (debugBuild && AppSwitches.ENABLE_NETWORK_LOG_IN_DEBUG) {
+            androidTransportLog()
+        } else {
+            TransportLog.Disabled
+        },
+    )
+    val modelCatalogStore = ModelCatalogStore(context)
+
     /**
      * 对话客户端。
      *
@@ -51,6 +70,7 @@ class MirageContainer(context: Context, debugBuild: Boolean) {
     val chatClient: ChatCompletionClient = ChatCompletionClient(
         createAndroidTransport(
             enableLogging = debugBuild && AppSwitches.ENABLE_NETWORK_LOG_IN_DEBUG,
+            client = httpClient,
         ),
     )
 

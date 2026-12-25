@@ -67,6 +67,10 @@ class InMemoryChatStore : ChatStore {
         }
     }
 
+    override suspend fun renameSession(sessionId: Long, title: String) {
+        sessions[sessionId]?.title = title
+    }
+
     override suspend fun updateHead(sessionId: Long, headMessageId: Long, updatedAt: Long) {
         sessions[sessionId]?.apply {
             this.headMessageId = headMessageId

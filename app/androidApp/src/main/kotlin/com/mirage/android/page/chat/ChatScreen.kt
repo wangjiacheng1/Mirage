@@ -2,6 +2,8 @@ package com.mirage.android.page.chat
 
 import com.mirage.android.data.AppSettingsState
 import com.mirage.android.data.ConfigIssue
+import com.mirage.android.page.settings.ModelCatalogUiState
+import com.mirage.android.page.settings.ModelPickerControls
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -281,8 +283,11 @@ fun ChatScreen(
 @Composable
 fun ConfigPanel(
     state: AppSettingsState,
+    catalog: ModelCatalogUiState,
     onSelectProvider: (String) -> Unit,
     onModelChange: (String) -> Unit,
+    onRefreshModels: () -> Unit,
+    onToggleModelFavorite: (String) -> Unit,
     onSaveCredential: (String) -> Unit,
     onClearCredential: () -> Unit,
     modifier: Modifier = Modifier,
@@ -321,6 +326,14 @@ fun ConfigPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            ModelPickerControls(
+                state = catalog,
+                providerId = state.providerId,
+                onRefresh = onRefreshModels,
+                onSelect = onModelChange,
+                onToggleFavorite = onToggleModelFavorite,
+            )
+
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
                 value = credentialInput,
@@ -331,6 +344,7 @@ fun ConfigPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            Spacer(Modifier.height(8.dp))
             Text(
                 text = if (state.hasCredential) {
                     stringResource(
@@ -342,7 +356,7 @@ fun ConfigPanel(
                 },
                 style = MaterialTheme.typography.bodySmall,
             )
-
+            Spacer(Modifier.height(4.dp))
             Row {
                 Button(
                     onClick = {

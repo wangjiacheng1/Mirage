@@ -243,6 +243,12 @@
     <string name="session_delete_title">删除存档</string>
     <string name="session_delete_body">「%1$s」连同它的对话和数值记录会被永久删除，无法恢复。</string>
     <string name="session_delete_confirm">永久删除</string>
+    <string name="session_settings_group">当前存档</string>
+    <string name="session_name">存档标题</string>
+    <string name="session_rename_action">修改</string>
+    <string name="session_rename_title">修改存档标题</string>
+    <string name="session_rename_hint">只修改存档名称，不影响角色卡或对话内容。</string>
+    <string name="session_rename_saving">保存中…</string>
     <!-- 角色卡导入 -->
     <string name="card_import">导入角色卡</string>
     <!-- 角色卡编辑页 -->
@@ -437,4 +443,17 @@
     <string name="story_resource_enabled">启用</string>
     <string name="story_resource_delete">删除</string>
     <string name="story_resource_delete_hint">删除后会从资源库或本书移除，已开局的故事不受影响。</string>
+    <!-- 模型目录 -->
+    <string name="model_catalog_fetch">获取模型列表</string>
+    <string name="model_catalog_refresh">刷新模型列表</string>
+    <string name="model_catalog_loading">正在拉取模型…</string>
+    <string name="model_catalog_choose">选择模型（%1$d）</string>
+    <string name="model_catalog_select_title">选择模型</string>
+    <string name="model_catalog_search">搜索模型</string>
+    <string name="model_catalog_search_empty">没有匹配的模型，可直接在上方手动输入模型 ID</string>
+    <string name="model_catalog_favorites">收藏</string>
+    <string name="model_catalog_favorite">收藏模型</string>
+    <string name="model_catalog_unfavorite">取消收藏</string>
+    <string name="model_catalog_failed">拉取失败：%1$s</string>
+    <string name="model_catalog_manual_fallback">仍可手动输入模型 ID，选择的目录不会覆盖当前模型。</string>
 </resources>

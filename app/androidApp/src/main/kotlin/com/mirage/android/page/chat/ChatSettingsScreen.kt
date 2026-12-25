@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,7 +46,7 @@ import com.mirage.android.ui.theme.MirageColors
  * 聊天设置页。只管当前这一局的事，不影响别的局。
  *
  * 和「我的」里那个全局设置分开：那边配一次就不动（模型通道、预设、备份），
- * 这里放的是「这一局怎么玩」—— 现在只有角色卡同步，之后还会放背景图之类。
+ * 这里放的是「这一局怎么玩」—— 存档标题、角色卡同步和背景图。
  */
 @Composable
 fun ChatSettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
@@ -53,6 +54,9 @@ fun ChatSettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
 
     val context = LocalContext.current
     var pickFailed by remember { mutableStateOf(false) }
+    var editingTitle by remember { mutableStateOf(false) }
+    var titleDraft by remember { mutableStateOf("") }
+    var savingTitle by remember { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.GetContent(),
     ) { uri: Uri? ->
@@ -89,6 +93,18 @@ fun ChatSettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
                 text = stringResource(R.string.chat_settings_title),
                 style = MaterialTheme.typography.titleMedium,
                 color = MirageColors.TextPrimary,
+            )
+        }
+
+        SettingsGroup(stringResource(R.string.session_settings_group)) {
+            SettingsCell(
+                title = stringResource(R.string.session_name),
+                subtitle = state.currentSessionTitle,
+                value = stringResource(R.string.session_rename_action),
+                onClick = {
+                    titleDraft = state.currentSessionTitle.orEmpty()
+                    editingTitle = true
+                },
             )
         }
 
@@ -164,6 +180,50 @@ fun ChatSettingsScreen(viewModel: ChatViewModel, onBack: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MirageColors.TextSecondary,
             modifier = Modifier.padding(start = 4.dp, top = 2.dp, bottom = 16.dp),
+        )
+    }
+
+    if (editingTitle) {
+        AlertDialog(
+            onDismissRequest = { if (!savingTitle) editingTitle = false },
+            title = { Text(stringResource(R.string.session_rename_title)) },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it },
+                        label = { Text(stringResource(R.string.session_name)) },
+                        singleLine = true,
+                        enabled = !savingTitle,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.session_rename_hint),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MirageColors.TextSecondary,
+                    )
+                }
+            },
+            confirmButton = {
+                val nextTitle = titleDraft.trim()
+                TextButton(
+                    enabled = nextTitle.isNotEmpty() && nextTitle != state.currentSessionTitle && !savingTitle,
+                    onClick = {
+                        savingTitle = true
+                        viewModel.renameCurrentSession(nextTitle) {
+                            savingTitle = false
+                            editingTitle = false
+                        }
+                    },
+                ) {
+                    Text(stringResource(if (savingTitle) R.string.session_rename_saving else R.string.preset_save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingTitle = false }, enabled = !savingTitle) {
+                    Text(stringResource(R.string.card_cancel))
+                }
+            },
         )
     }
 

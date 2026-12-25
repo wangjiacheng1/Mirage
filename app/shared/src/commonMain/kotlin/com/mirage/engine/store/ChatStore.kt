@@ -131,6 +131,9 @@ interface ChatStore {
      */
     suspend fun updateSessionCard(sessionId: Long, cardJson: String, updatedAt: Long)
 
+    /** 修改这一局的标题，不改时间与剧情内容。 */
+    suspend fun renameSession(sessionId: Long, title: String)
+
     /** 读某一局。切换存档时用。 */
     suspend fun loadSession(sessionId: Long): SessionRecord?
 

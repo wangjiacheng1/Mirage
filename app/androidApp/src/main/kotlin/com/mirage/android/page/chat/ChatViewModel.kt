@@ -1438,6 +1438,23 @@ class ChatViewModel(
     /** 备份导入完成后，由 App 根节点通知这里重新读取故事和卡库。 */
     suspend fun refreshStories() = refreshSessions()
 
+    /** 修改当前存档的标题，保存完成后通知设置页关闭编辑框。 */
+    fun renameCurrentSession(title: String, onSaved: () -> Unit = {}) {
+        val renamed = title.trim()
+        val target = sessionId ?: return
+        if (renamed.isEmpty() || renamed == _state.value.currentSessionTitle) return
+        viewModelScope.launch {
+            chatStore.renameSession(target, renamed)
+            // 通知先检查用户是否已切到别的一局，避免把旧标题写到新局上。
+            if (sessionId == target) {
+                _state.update { it.copy(currentSessionTitle = renamed) }
+            }
+            // 同一个刷新出口让故事列表和聊天顶栏同步更新，并保留原时间顺序。
+            refreshSessions()
+            onSaved()
+        }
+    }
+
     /** 切换到另一局存档。 */
     fun openSession(targetId: Long) {
         if (targetId == sessionId) return

@@ -72,6 +72,11 @@ class RoomChatStore(private val dao: MirageDao) : ChatStore {
             dao.updateSessionCard(sessionId, cardJson, updatedAt)
         }
 
+    /** 只改这一局的标题。更新时间不变，改名不会把它顶到故事列表最前面。 */
+    override suspend fun renameSession(sessionId: Long, title: String) = withContext(Dispatchers.IO) {
+        dao.renameSession(sessionId, title)
+    }
+
     /** 读某一局。 */
     override suspend fun loadSession(sessionId: Long): SessionRecord? = withContext(Dispatchers.IO) {
         dao.sessionById(sessionId)?.let { entity ->

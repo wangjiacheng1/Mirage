@@ -213,6 +213,9 @@ interface MirageDao {
     @Query("UPDATE sessions SET cardJson = :cardJson, updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun updateSessionCard(sessionId: Long, cardJson: String, updatedAt: Long)
 
+    @Query("UPDATE sessions SET title = :title WHERE id = :sessionId")
+    suspend fun renameSession(sessionId: Long, title: String)
+
     @Query("UPDATE sessions SET headMessageId = :headMessageId, updatedAt = :updatedAt WHERE id = :sessionId")
     suspend fun updateHead(sessionId: Long, headMessageId: Long, updatedAt: Long)
 

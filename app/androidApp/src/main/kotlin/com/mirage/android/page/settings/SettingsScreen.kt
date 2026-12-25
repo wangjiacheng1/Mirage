@@ -57,6 +57,7 @@ fun SettingsScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val settingsState by settingsViewModel.state.collectAsState()
+    val catalog by settingsViewModel.catalog.collectAsState()
     val backupState by backupViewModel.state.collectAsState()
 
     // 当前展开的是哪一项。为 null 表示都收着
@@ -90,8 +91,11 @@ fun SettingsScreen(
                 CellDivider()
                 ConfigPanel(
                     state = settingsState,
+                    catalog = catalog,
                     onSelectProvider = settingsViewModel::selectProvider,
                     onModelChange = settingsViewModel::updateModelId,
+                    onRefreshModels = settingsViewModel::refreshModels,
+                    onToggleModelFavorite = settingsViewModel::toggleModelFavorite,
                     onSaveCredential = settingsViewModel::saveCredential,
                     onClearCredential = settingsViewModel::clearCredential,
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),

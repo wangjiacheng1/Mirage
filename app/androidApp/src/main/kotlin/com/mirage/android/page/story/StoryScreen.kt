@@ -3,6 +3,8 @@ package com.mirage.android.page.story
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -137,6 +139,7 @@ fun StoryScreen(
                         RecentCard(
                             session = session,
                             onOpen = { onOpenSession(session.id) },
+                            onLongPressDelete = { pendingDelete = session },
                         )
                     }
                 }
@@ -242,10 +245,15 @@ private fun SectionLabel(text: String) {
  * 白字压在灰底上比压在浅色上清楚得多，也不依赖有没有图。
  */
 @Composable
-private fun RecentCard(session: SessionSummary, onOpen: () -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun RecentCard(session: SessionSummary, onOpen: () -> Unit, onLongPressDelete: () -> Unit) {
     GlassCard(
         corner = 16.dp,
-        modifier = Modifier.clickable(onClick = onOpen),
+        modifier = Modifier.combinedClickable(
+            onClick = onOpen,
+            onLongClick = onLongPressDelete,
+            onLongClickLabel = stringResource(R.string.session_delete),
+        ),
     ) {
         Box(
             modifier = Modifier
@@ -311,6 +319,7 @@ private fun RecentCard(session: SessionSummary, onOpen: () -> Unit) {
 
 /** 全部故事里的一行。 */
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun SessionRow(
     session: SessionSummary,
     current: Boolean,
@@ -319,7 +328,11 @@ private fun SessionRow(
 ) {
     GlassCard(
         corner = 14.dp,
-        modifier = Modifier.clickable(onClick = onOpen),
+        modifier = Modifier.combinedClickable(
+            onClick = onOpen,
+            onLongClick = onLongPressDelete,
+            onLongClickLabel = stringResource(R.string.session_delete),
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),

@@ -67,6 +67,9 @@ data class ProviderProfile(
     /** 对话补全接口相对于根地址的路径。各家基本一致，留出来是为了应对例外。 */
     val chatCompletionsPath: String = "/chat/completions",
 
+    /** 模型目录接口相对于根地址的路径。 */
+    val modelsPath: String = "/models",
+
     /**
      * 建议使用的模型标识。
      *
@@ -98,6 +101,10 @@ data class ProviderProfile(
     /** 完整的对话补全地址。 */
     val chatCompletionsUrl: String
         get() = baseUrl.trimEnd('/') + chatCompletionsPath
+
+    /** 完整的模型目录地址。 */
+    val modelsUrl: String
+        get() = baseUrl.trimEnd('/') + modelsPath
 }
 
 /** 配置是内置模板还是用户自建。 */

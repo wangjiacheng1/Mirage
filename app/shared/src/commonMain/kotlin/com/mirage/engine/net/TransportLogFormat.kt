@@ -52,6 +52,12 @@ object TransportLogFormat {
     /** 整理响应状态。 */
     fun responseStatus(status: Int): String = "<-- $status"
 
+    /** 整理一次普通 GET 请求，凭据头与 POST 一样强制遮蔽。 */
+    fun requestGet(url: String, headers: Map<String, String>): List<String> = buildList {
+        add("--> GET $url")
+        maskHeaders(headers).forEach { (name, value) -> add("--> $name: $value") }
+    }
+
     /**
      * 整理响应中的一行。
      *

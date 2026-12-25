@@ -1,6 +1,7 @@
 package com.mirage.engine.net
 
 import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.HttpClient
 
 /**
  * 创建 Android 上的流式传输实现。
@@ -12,8 +13,10 @@ import io.ktor.client.engine.okhttp.OkHttp
  *   只在排查问题时打开：输出量很大，正式使用没有价值。
  *   请求头里的凭据由格式化环节强制遮蔽，不依赖调用处记得处理。
  */
-fun createAndroidTransport(enableLogging: Boolean): HttpStreamTransport =
+fun createAndroidHttpClient(): HttpClient = StreamingHttpClientFactory.create(OkHttp)
+
+fun createAndroidTransport(enableLogging: Boolean, client: HttpClient? = null): HttpStreamTransport =
     KtorHttpStreamTransport(
-        client = StreamingHttpClientFactory.create(OkHttp),
+        client = client ?: createAndroidHttpClient(),
         log = if (enableLogging) androidTransportLog() else TransportLog.Disabled,
     )
